@@ -37,15 +37,18 @@ func SystemInfo() (System, error) {
 }
 
 func (r reportInfo) runtimeVersion() string {
-	runtime := strings.Split(r.Host.OCIRuntime.Version, ":")[0]
+	runtime, _, _ := strings.Cut(r.Host.OCIRuntime.Version, ":")
+	// runtime := strings.Split(r.Host.OCIRuntime.Version, ":")[0]
 	runtime = strings.ReplaceAll(runtime, "commit", "")
-	runtime = strings.Split(runtime, "\n")[0]
+	runtime, _, _ = strings.Cut(runtime, "\n")
+	// runtime = strings.Split(runtime, "\n")[0]
 
 	return runtime
 }
 
 func (r reportInfo) conmonVersion() string {
-	conmonVersion := strings.Split(r.Host.Conmon.Version, ",")[0]
+	// conmonVersion := strings.Split(r.Host.Conmon.Version, ",")[0]
+	conmonVersion, _, _ := strings.Cut(r.Host.Conmon.Version, ",")
 	conmonVersion = strings.ReplaceAll(conmonVersion, "conmon version", "")
 	conmonVersion = strings.TrimSpace(conmonVersion)
 
