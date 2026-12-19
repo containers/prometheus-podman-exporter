@@ -25,7 +25,7 @@ type listPrintReports struct {
 func Networks() ([]Network, error) {
 	networks := make([]Network, 0)
 
-	reports, err := registry.ContainerEngine().NetworkList(registry.Context(), entities.NetworkListOptions{})
+	reports, err := registry.ContainerEngine().NetworkList(pdcsContext, entities.NetworkListOptions{})
 	if err != nil {
 		return networks, err
 	}

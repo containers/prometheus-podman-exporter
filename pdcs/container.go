@@ -76,7 +76,7 @@ func Containers() ([]Container, error) {
 	containers := make([]Container, 0)
 
 	reports, err := registry.ContainerEngine().ContainerList(
-		registry.Context(),
+		pdcsContext,
 		entities.ContainerListOptions{All: true, Pod: true},
 	)
 	if err != nil {
@@ -141,7 +141,7 @@ func Containers() ([]Container, error) {
 func ContainersStats() ([]ContainerStat, error) {
 	stat := make([]ContainerStat, 0)
 
-	ctx, cancel := context.WithTimeout(registry.Context(), containerStatsTimeout)
+	ctx, cancel := context.WithTimeout(pdcsContext, containerStatsTimeout)
 
 	defer cancel()
 
@@ -243,7 +243,7 @@ func SetContainerStatsTimeout(logger *slog.Logger, timeout time.Duration) {
 
 func updateContainerSize(logger *slog.Logger) {
 	reports, err := registry.ContainerEngine().ContainerList(
-		registry.Context(),
+		pdcsContext,
 		entities.ContainerListOptions{All: true, Pod: false, Size: true},
 	)
 
