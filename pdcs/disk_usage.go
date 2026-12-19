@@ -42,7 +42,7 @@ func DiskUsageSummary() (DiskUsage, error) {
 }
 
 func updateDiskUsage() {
-	report, err := registry.ContainerEngine().SystemDf(registry.Context(), entities.SystemDfOptions{})
+	report, err := registry.ContainerEngine().SystemDf(pdcsContext, entities.SystemDfOptions{})
 
 	diskUsageRep.repLock.Lock()
 	defer diskUsageRep.repLock.Unlock()

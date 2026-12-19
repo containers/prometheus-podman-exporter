@@ -1,6 +1,7 @@
 package pdcs
 
 import (
+	"context"
 	"io"
 	"log"
 
@@ -8,6 +9,8 @@ import (
 	"github.com/spf13/cobra"
 	"go.podman.io/podman/v6/cmd/podman/registry"
 )
+
+var pdcsContext = context.Background()
 
 // SetupRegistry will initialize podman registry.
 func SetupRegistry() {
@@ -27,4 +30,8 @@ func SetupRegistry() {
 	}
 
 	cntSizeCache.cache = make(map[string]containerSize)
+}
+
+func GetContext() context.Context {
+	return pdcsContext
 }
