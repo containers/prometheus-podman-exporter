@@ -42,8 +42,6 @@ jobs:
     enable_net: true
     packages: [exporter-fedora]
     targets:
-      - fedora-43-x86_64
-      - fedora-43-aarch64
       - fedora-44-x86_64
       - fedora-44-aarch64
 
@@ -61,7 +59,6 @@ jobs:
     packages:
       - exporter-fedora
     dist_git_branches: &build_targets
-      - f43
       - f44
       - epel-9
 
