@@ -49,6 +49,8 @@ BuildRequires: go-rpm-macros
 %endif
 BuildRequires: golang
 BuildRequires: make
+BuildRequires: sqlite-devel
+BuildRequires: gpgme-devel
 BuildRequires: pkgconfig(devmapper)
 BuildRequires: pkgconfig(glib-2.0)
 BuildRequires: pkgconfig(gpgme)
@@ -76,11 +78,11 @@ export GOFLAGS="-mod=vendor"
 %endif
 
 %if 0%{?rhel} >= 9
-export BUILDTAGS="exclude_graphdriver_btrfs btrfs_noversion systemd"
+export BUILDTAGS="exclude_graphdriver_btrfs btrfs_noversion systemd libsqlite3 grpcnotrace"
 %endif
 
 %if 0%{?fedora}
-export BUILDTAGS="systemd"
+export BUILDTAGS="systemd libsqlite3 grpcnotrace"
 %endif
 
 export LDFLAGS="-X %{goipath}/cmd.buildVersion=%{version} -X %{goipath}/cmd.buildRevision=%{release} -X %{goipath}/cmd.buildBranch=main"
