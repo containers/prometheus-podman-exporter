@@ -51,10 +51,11 @@ var _ = BeforeSuite(func() {
 	rootCmd.Flags().Duration("collector.cache-duration", time.Hour, "")
 	rootCmd.Flags().Duration("collector.container-stats-timeout", time.Second, "")
 	rootCmd.Flags().BoolP("collector.enhance-metrics", "", false, "")
+	rootCmd.Flags().StringToStringP("podman.sockets", "", nil, "")
 
 	// disk usage is cached on exporter startup, create its test objects first.
 	// podman is initialised first so creating the objects before startup also works rootless.
-	pdcs.SetupRegistry()
+	pdcs.SetupRegistry(nil)
 	createDiskUsageObjects()
 
 	go func() {

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/containers/prometheus-podman-exporter/pdcs"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
@@ -36,7 +37,7 @@ const (
 )
 
 var (
-	factories              = make(map[string]func(logger *slog.Logger) (Collector, error))
+	factories              = make(map[string]func(logger *slog.Logger, instances []pdcs.PodmanInstance) (Collector, error))
 	initiatedCollectorsMtx = sync.Mutex{}
 	initiatedCollectors    = make(map[string]Collector)
 	collectorState         = make(map[string]bool)
@@ -60,7 +61,7 @@ type PodmanCollector struct {
 }
 
 // NewPodmanCollector creates a new PodmanCollector.
-func NewPodmanCollector(logger *slog.Logger) (*PodmanCollector, error) {
+func NewPodmanCollector(logger *slog.Logger, instances []pdcs.PodmanInstance) (*PodmanCollector, error) {
 	collectors := make(map[string]Collector)
 
 	initiatedCollectorsMtx.Lock()
@@ -74,7 +75,7 @@ func NewPodmanCollector(logger *slog.Logger) (*PodmanCollector, error) {
 		if collector, ok := initiatedCollectors[key]; ok {
 			collectors[key] = collector
 		} else {
-			collector, err := factories[key](logger)
+			collector, err := factories[key](logger, instances)
 			if err != nil {
 				return nil, err
 			}
@@ -155,7 +156,7 @@ func (d *typedDesc) mustNewConstMetric(value float64, labels ...string) promethe
 	return prometheus.MustNewConstMetric(d.desc, d.valueType, value, labels...)
 }
 
-func registerCollector(collector string, enabledByDefault bool, factory func(logger *slog.Logger) (Collector, error)) {
+func registerCollector(collector string, enabledByDefault bool, factory func(logger *slog.Logger, instances []pdcs.PodmanInstance) (Collector, error)) {
 	collectorState[collector] = enabledByDefault
 	factories[collector] = factory
 }

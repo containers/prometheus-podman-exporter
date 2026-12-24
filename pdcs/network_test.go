@@ -15,7 +15,8 @@ var _ = Describe("Pdcs/Network", func() {
 		_, err := exec.Command("podman", "network", "create", testNetwork).Output()
 		Expect(err).To(BeNil())
 
-		podmanNetworks, err := pdcs.Networks()
+		instance := pdcs.SetupRegistry(nil)[0]
+		podmanNetworks, err := pdcs.Networks(instance)
 		Expect(err).To(BeNil())
 
 		netFound := false

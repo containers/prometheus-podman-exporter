@@ -3,7 +3,6 @@ package pdcs
 import (
 	"strings"
 
-	"go.podman.io/podman/v6/cmd/podman/registry"
 	"go.podman.io/podman/v6/libpod/define"
 )
 
@@ -20,10 +19,10 @@ type reportInfo struct {
 }
 
 // SystemInfo return system information (System).
-func SystemInfo() (System, error) {
+func SystemInfo(instance PodmanInstance) (System, error) {
 	var sysinfo System
 
-	report, err := registry.ContainerEngine().Info(pdcsContext)
+	report, err := instance.ContainerEngine.Info(pdcsContext)
 	if err != nil {
 		return sysinfo, err
 	}

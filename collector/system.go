@@ -13,6 +13,7 @@ type systemCollector struct {
 	conmonVer  typedDesc
 	buildahVer typedDesc
 	logger     *slog.Logger
+	instances  []pdcs.PodmanInstance
 }
 
 func init() {
@@ -20,54 +21,72 @@ func init() {
 }
 
 // NewSystemCollector returns a Collector exposing podman system information.
-func NewSystemCollector(logger *slog.Logger) (Collector, error) {
+func NewSystemCollector(logger *slog.Logger, instances []pdcs.PodmanInstance) (Collector, error) {
 	return &systemCollector{
 		podmanVer: typedDesc{
-			prometheus.NewDesc(
-				prometheus.BuildFQName(namespace, "system", "api_version"),
-				"Podman system api version.",
-				systemDefaultLabels, nil,
-			), prometheus.GaugeValue,
+			nil, prometheus.GaugeValue,
 		},
 		runtimeVer: typedDesc{
-			prometheus.NewDesc(
-				prometheus.BuildFQName(namespace, "system", "runtime_version"),
-				"Podman system runtime version.",
-				systemDefaultLabels, nil,
-			), prometheus.GaugeValue,
+			nil, prometheus.GaugeValue,
 		},
 		conmonVer: typedDesc{
-			prometheus.NewDesc(
-				prometheus.BuildFQName(namespace, "system", "conmon_version"),
-				"Podman system conmon version.",
-				systemDefaultLabels, nil,
-			), prometheus.GaugeValue,
+			nil, prometheus.GaugeValue,
 		},
 		buildahVer: typedDesc{
-			prometheus.NewDesc(
-				prometheus.BuildFQName(namespace, "system", "buildah_version"),
-				"Podman system buildahVer version.",
-				systemDefaultLabels, nil,
-			), prometheus.GaugeValue,
+			nil, prometheus.GaugeValue,
 		},
-		logger: logger,
+		logger:    logger,
+		instances: instances,
 	}, nil
 }
 
 // Update reads and exposes system information.
 func (c *systemCollector) Update(ch chan<- prometheus.Metric) error {
-	info, err := pdcs.SystemInfo()
-	if err != nil {
-		return err
+	for _, instance := range c.instances {
+		info, err := pdcs.SystemInfo(instance)
+		if err != nil {
+			return err
+		}
+
+		var labels []string
+		var labelsValue []string
+
+		// have instance label
+		if len(instance.Name) != 0 {
+			labels = []string{labelInstance}
+			labelsValue = []string{instance.Name}
+		}
+		labels = append(labels, systemDefaultLabels...)
+
+		c.podmanVer.desc = prometheus.NewDesc(
+			prometheus.BuildFQName(namespace, "system", "api_version"),
+			"Podman system api version.",
+			labels, nil,
+		)
+		c.runtimeVer.desc = prometheus.NewDesc(
+			prometheus.BuildFQName(namespace, "system", "runtime_version"),
+			"Podman system runtime version.",
+			labels, nil,
+		)
+		c.conmonVer.desc = prometheus.NewDesc(
+			prometheus.BuildFQName(namespace, "system", "conmon_version"),
+			"Podman system conmon version.",
+			labels, nil,
+		)
+		c.buildahVer.desc = prometheus.NewDesc(
+			prometheus.BuildFQName(namespace, "system", "buildah_version"),
+			"Podman system buildahVer version.",
+			labels, nil,
+		)
+
+		ch <- c.podmanVer.mustNewConstMetric(1, append(labelsValue, info.Podman)...)
+
+		ch <- c.runtimeVer.mustNewConstMetric(1, append(labelsValue, info.Runtime)...)
+
+		ch <- c.conmonVer.mustNewConstMetric(1, append(labelsValue, info.Conmon)...)
+
+		ch <- c.buildahVer.mustNewConstMetric(1, append(labelsValue, info.Buildah)...)
 	}
-
-	ch <- c.podmanVer.mustNewConstMetric(1, info.Podman)
-
-	ch <- c.runtimeVer.mustNewConstMetric(1, info.Runtime)
-
-	ch <- c.conmonVer.mustNewConstMetric(1, info.Conmon)
-
-	ch <- c.buildahVer.mustNewConstMetric(1, info.Buildah)
 
 	return nil
 }

@@ -7,6 +7,7 @@ import (
 	"sort"
 
 	"github.com/containers/prometheus-podman-exporter/collector"
+	"github.com/containers/prometheus-podman-exporter/pdcs"
 	"github.com/prometheus/client_golang/prometheus"
 	promcollectors "github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/collectors/version"
@@ -24,6 +25,7 @@ type handler struct {
 	exporterMetricsRegistry *prometheus.Registry
 	maxRequests             int
 	logger                  *slog.Logger
+	instances               []pdcs.PodmanInstance
 }
 
 // ServeHTTP implements http.Handler.
@@ -57,12 +59,13 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	filteredHandler.ServeHTTP(w, r)
 }
 
-func newHandler(disableExporterMetrics bool, maxRequests int, logger *slog.Logger) *handler {
+func newHandler(disableExporterMetrics bool, maxRequests int, logger *slog.Logger, instances []pdcs.PodmanInstance) *handler {
 	h := &handler{
 		exporterMetricsRegistry: prometheus.NewRegistry(),
 		maxRequests:             maxRequests,
 		disableExporterMetrics:  disableExporterMetrics,
 		logger:                  logger,
+		instances:               instances,
 	}
 
 	if !disableExporterMetrics {
@@ -88,7 +91,7 @@ func newHandler(disableExporterMetrics bool, maxRequests int, logger *slog.Logge
 // (in which case it will log all the collectors enabled via command-line
 // flags).
 func (h *handler) innerHandler(filters ...string) (http.Handler, error) {
-	podc, err := collector.NewPodmanCollector(h.logger)
+	podc, err := collector.NewPodmanCollector(h.logger, h.instances)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't create collector: %w", err)
 	}
