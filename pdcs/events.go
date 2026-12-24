@@ -5,19 +5,20 @@ import (
 	"log"
 	"log/slog"
 
-	"go.podman.io/podman/v6/cmd/podman/registry"
 	"go.podman.io/podman/v6/libpod/events"
 	"go.podman.io/podman/v6/pkg/domain/entities"
 )
 
-func StartEventStreamer(logger *slog.Logger, updateImage bool) { //nolint:cyclop
+func StartEventStreamer(logger *slog.Logger, instances []PodmanInstance, updateImage bool) { //nolint:cyclop
 	var eventOptions entities.EventsOptions
 
 	logger.Info("starting podman event streamer")
 
 	if updateImage {
 		logger.Debug("update images")
-		updateImages()
+		for _, instance := range instances {
+			updateImages(instance)
+		}
 	}
 
 	errChannel := make(chan error)
@@ -32,9 +33,11 @@ func StartEventStreamer(logger *slog.Logger, updateImage bool) { //nolint:cyclop
 		go func() {
 			logger.Debug("starting engine event reader")
 
-			err := registry.ContainerEngine().Events(context.Background(), eventOptions)
-			if err != nil {
-				errChannel <- err
+			for _, instance := range instances {
+				err := instance.ContainerEngine.Events(context.Background(), eventOptions)
+				if err != nil {
+					errChannel <- err
+				}
 			}
 		}()
 
@@ -54,7 +57,9 @@ func StartEventStreamer(logger *slog.Logger, updateImage bool) { //nolint:cyclop
 
 					if updateImage && event.Event.Type == events.Image {
 						logger.Debug("update images")
-						updateImages()
+						for _, instance := range instances {
+							updateImages(instance)
+						}
 					}
 				case err := <-errChannel:
 					if err != nil {

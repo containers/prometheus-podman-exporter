@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"go.podman.io/podman/v6/cmd/podman/registry"
 	"go.podman.io/podman/v6/libpod/define"
 	"go.podman.io/podman/v6/pkg/domain/entities"
 )
@@ -72,10 +71,10 @@ type containerSize struct {
 }
 
 // Containers returns list of containers (Container).
-func Containers() ([]Container, error) {
+func Containers(instance PodmanInstance) ([]Container, error) {
 	containers := make([]Container, 0)
 
-	reports, err := registry.ContainerEngine().ContainerList(
+	reports, err := instance.ContainerEngine.ContainerList(
 		pdcsContext,
 		entities.ContainerListOptions{All: true, Pod: true},
 	)
@@ -96,8 +95,9 @@ func Containers() ([]Container, error) {
 		)
 
 		cntID := getID(rep.ID)
+		cacheID := getCacheID(instance.Name, rep.ID)
 
-		cntSizeInfo, ok := cacheSizeInfo[cntID]
+		cntSizeInfo, ok := cacheSizeInfo[cacheID]
 		if ok {
 			rwSize = cntSizeInfo.rwSize
 			rootFsSize = cntSizeInfo.rootFsSize
@@ -138,17 +138,18 @@ func Containers() ([]Container, error) {
 }
 
 // ContainersStats returns list of containers stats (ContainerStat).
-func ContainersStats() ([]ContainerStat, error) {
+func ContainersStats(instance PodmanInstance) ([]ContainerStat, error) {
 	stat := make([]ContainerStat, 0)
 
 	ctx, cancel := context.WithTimeout(pdcsContext, containerStatsTimeout)
 
 	defer cancel()
 
-	reports, err := registry.ContainerEngine().ContainerStats(
+	reports, err := instance.ContainerEngine.ContainerStats(
 		ctx,
 		[]string{},
 		entities.ContainerStatsOptions{Stream: false, Interval: 1})
+
 	if err != nil {
 		return stat, err
 	}
@@ -217,11 +218,13 @@ func ContainersStats() ([]ContainerStat, error) {
 }
 
 // StartCacheSizeTicker starts container cache refresh routine.
-func StartCacheSizeTicker(logger *slog.Logger, duration time.Duration) {
+func StartCacheSizeTicker(logger *slog.Logger, instances []PodmanInstance, duration time.Duration) {
 	logger.Info("starting container size cache ticker", "duration", duration)
 	logger.Info("update container size cache")
 
-	updateContainerSize(logger)
+	for _, instance := range instances {
+		updateContainerSize(logger, instance)
+	}
 
 	ticker := time.NewTicker(duration)
 
@@ -229,7 +232,9 @@ func StartCacheSizeTicker(logger *slog.Logger, duration time.Duration) {
 		for {
 			<-ticker.C
 			logger.Info("update container size cache")
-			updateContainerSize(logger)
+			for _, instance := range instances {
+				updateContainerSize(logger, instance)
+			}
 		}
 	}()
 }
@@ -241,19 +246,19 @@ func SetContainerStatsTimeout(logger *slog.Logger, timeout time.Duration) {
 	containerStatsTimeout = timeout
 }
 
-func updateContainerSize(logger *slog.Logger) {
-	reports, err := registry.ContainerEngine().ContainerList(
+func updateContainerSize(logger *slog.Logger, instance PodmanInstance) {
+	reports, err := instance.ContainerEngine.ContainerList(
 		pdcsContext,
 		entities.ContainerListOptions{All: true, Pod: false, Size: true},
 	)
 
-	storeContainerSize(logger, reports, err)
+	storeContainerSize(logger, instance, reports, err)
 }
 
 // storeContainerSize updates the container size cache from a size listing.
 // A failed listing is logged and the last known sizes are kept, so that a
 // transient error does not hide the containers from the container collector.
-func storeContainerSize(logger *slog.Logger, reports []entities.ListContainer, err error) {
+func storeContainerSize(logger *slog.Logger, instance PodmanInstance, reports []entities.ListContainer, err error) {
 	if err != nil {
 		logger.Warn("failed to update container size cache, keeping last known sizes", "error", err)
 
@@ -264,7 +269,7 @@ func storeContainerSize(logger *slog.Logger, reports []entities.ListContainer, e
 	defer cntSizeCache.cacheLock.Unlock()
 
 	for _, cnt := range reports {
-		cntID := getID(cnt.ID)
+		cacheID := getCacheID(instance.Name, cnt.ID)
 
 		var cntSz containerSize
 
@@ -273,6 +278,6 @@ func storeContainerSize(logger *slog.Logger, reports []entities.ListContainer, e
 			cntSz.rootFsSize = cnt.Size.RootFsSize
 		}
 
-		cntSizeCache.cache[cntID] = cntSz
+		cntSizeCache.cache[cacheID] = cntSz
 	}
 }

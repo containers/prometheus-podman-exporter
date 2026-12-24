@@ -14,5 +14,5 @@ func TestPdcs(t *testing.T) {
 }
 
 var _ = BeforeSuite(func() {
-	pdcs.SetupRegistry()
+	pdcs.SetupRegistry(nil)
 })

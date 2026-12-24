@@ -33,6 +33,7 @@ type containerCollector struct {
 	rwSize           typedDesc
 	rootFsSize       typedDesc
 	logger           *slog.Logger
+	instances        []pdcs.PodmanInstance
 }
 
 type containerDescLabels struct {
@@ -45,7 +46,7 @@ func init() {
 }
 
 // NewContainerStatsCollector returns a Collector exposing containers stats information.
-func NewContainerStatsCollector(logger *slog.Logger) (Collector, error) {
+func NewContainerStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInstance) (Collector, error) {
 	return &containerCollector{
 		info: typedDesc{
 			nil, prometheus.GaugeValue,
@@ -119,7 +120,8 @@ func NewContainerStatsCollector(logger *slog.Logger) (Collector, error) {
 		rootFsSize: typedDesc{
 			nil, prometheus.GaugeValue,
 		},
-		logger: logger,
+		logger:    logger,
+		instances: instances,
 	}, nil
 }
 
@@ -127,37 +129,40 @@ func NewContainerStatsCollector(logger *slog.Logger) (Collector, error) {
 func (c *containerCollector) Update(ch chan<- prometheus.Metric) error {
 	defaultContainersLabel := []string{"id", "pod_id", "pod_name"}
 
-	reports, err := pdcs.Containers()
-	if err != nil {
-		return err
-	}
+	for _, instance := range c.instances {
 
-	statReports, err := pdcs.ContainersStats()
-	if err != nil {
-		return err
-	}
-
-	for _, rep := range reports {
-		cntLabelsInfo := c.getContainerDescLabel(rep)
-
-		if enhanceAllMetrics {
-			defaultContainersLabel = cntLabelsInfo.labels
+		reports, err := pdcs.Containers(instance)
+		if err != nil {
+			return err
 		}
 
-		infoDesc := prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "container", "info"),
-			"Container information.",
-			cntLabelsInfo.labels, nil,
-		)
+		statReports, err := pdcs.ContainersStats(instance)
+		if err != nil {
+			return err
+		}
 
-		c.info.desc = infoDesc
+		for _, rep := range reports {
+			cntLabelsInfo := c.getContainerDescLabel(rep, instance.Name)
 
-		cntStat := getContainerStat(rep.ID, statReports)
+			if enhanceAllMetrics {
+				defaultContainersLabel = cntLabelsInfo.labels
+			}
 
-		ch <- c.info.mustNewConstMetric(1, cntLabelsInfo.labelsValue...)
+			infoDesc := prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "container", "info"),
+				"Container information.",
+				cntLabelsInfo.labels, nil,
+			)
 
-		c.updateInfo(ch, &rep, cntLabelsInfo, defaultContainersLabel, enhanceAllMetrics)
-		c.updateStats(ch, &rep, cntStat, cntLabelsInfo, defaultContainersLabel, enhanceAllMetrics)
+			c.info.desc = infoDesc
+
+			cntStat := getContainerStat(rep.ID, statReports)
+
+			ch <- c.info.mustNewConstMetric(1, cntLabelsInfo.labelsValue...)
+
+			c.updateInfo(ch, &rep, cntLabelsInfo, defaultContainersLabel, enhanceAllMetrics)
+			c.updateStats(ch, &rep, cntStat, cntLabelsInfo, defaultContainersLabel, enhanceAllMetrics)
+		}
 	}
 
 	return nil
@@ -448,7 +453,7 @@ func (c *containerCollector) updateStats(
 	}
 }
 
-func (c *containerCollector) getContainerDescLabel(rep pdcs.Container) *containerDescLabels {
+func (c *containerCollector) getContainerDescLabel(rep pdcs.Container, instance string) *containerDescLabels {
 	containerLabels := containerDefaultLabels
 	containerLabelsValue := []string{rep.ID, rep.Name, rep.Image, rep.ImageID, rep.Ports, rep.PodID, rep.PodName} //nolint:prealloc,lll
 
@@ -456,6 +461,12 @@ func (c *containerCollector) getContainerDescLabel(rep pdcs.Container) *containe
 
 	containerLabels = append(containerLabels, extraLabels...)
 	containerLabelsValue = append(containerLabelsValue, extraValues...)
+
+	// have instance label
+	if len(instance) != 0 {
+		containerLabels = append(containerLabels, labelInstance)
+		containerLabelsValue = append(containerLabelsValue, instance)
+	}
 
 	cntDescLabels := containerDescLabels{
 		labels:      containerLabels,

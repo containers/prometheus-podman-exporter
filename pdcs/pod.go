@@ -1,7 +1,6 @@
 package pdcs
 
 import (
-	"go.podman.io/podman/v6/cmd/podman/registry"
 	"go.podman.io/podman/v6/pkg/domain/entities"
 )
 
@@ -17,10 +16,10 @@ type Pod struct {
 }
 
 // Pods returns list of pods (Pod).
-func Pods() ([]Pod, error) {
+func Pods(instance PodmanInstance) ([]Pod, error) {
 	pods := make([]Pod, 0)
 
-	reports, err := registry.ContainerEngine().PodPs(pdcsContext, entities.PodPSOptions{})
+	reports, err := instance.ContainerEngine.PodPs(pdcsContext, entities.PodPSOptions{})
 	if err != nil {
 		return pods, err
 	}

@@ -8,9 +8,10 @@ import (
 )
 
 type volumeCollector struct {
-	info    typedDesc
-	created typedDesc
-	logger  *slog.Logger
+	info      typedDesc
+	created   typedDesc
+	logger    *slog.Logger
+	instances []pdcs.PodmanInstance
 }
 
 func init() {
@@ -18,49 +19,70 @@ func init() {
 }
 
 // NewVolumeStatsCollector returns a Collector exposing volume stats information.
-func NewVolumeStatsCollector(logger *slog.Logger) (Collector, error) {
-	createdLabels := []string{"name"}
-
-	if enhanceAllMetrics {
-		createdLabels = volumeDefaultLabels
-	}
+func NewVolumeStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInstance) (Collector, error) {
 
 	return &volumeCollector{
 		info: typedDesc{
-			prometheus.NewDesc(
-				prometheus.BuildFQName(namespace, "volume", "info"),
-				"Volume information.",
-				volumeDefaultLabels, nil,
-			), prometheus.GaugeValue,
+			nil, prometheus.GaugeValue,
 		},
 		created: typedDesc{
-			prometheus.NewDesc(
-				prometheus.BuildFQName(namespace, "volume", "created_seconds"),
-				"Volume creation time in unixtime.",
-				createdLabels, nil,
-			), prometheus.GaugeValue,
+			nil, prometheus.GaugeValue,
 		},
-		logger: logger,
+		logger:    logger,
+		instances: instances,
 	}, nil
 }
 
 // Update reads and exposes networks stats.
 func (c *volumeCollector) Update(ch chan<- prometheus.Metric) error {
-	reports, err := pdcs.Volumes()
-	if err != nil {
-		return err
-	}
 
-	for _, rep := range reports {
-		ch <- c.info.mustNewConstMetric(1, rep.Name, rep.Driver, rep.MountPoint)
+	for _, instance := range c.instances {
+
+		var createdLabels []string
+		var volumeLabels []string
+		var labelsValue []string
+
+		// have instance label
+		if len(instance.Name) != 0 {
+			createdLabels = []string{labelInstance}
+			volumeLabels = []string{labelInstance}
+			labelsValue = []string{instance.Name}
+		}
+		volumeLabels = append(volumeLabels, volumeDefaultLabels...)
 
 		if enhanceAllMetrics {
-			ch <- c.created.mustNewConstMetric(float64(rep.Created), rep.Name, rep.Driver, rep.MountPoint)
-
-			continue
+			createdLabels = append(createdLabels, volumeDefaultLabels...)
+		} else {
+			createdLabels = append(createdLabels, labelName)
 		}
 
-		ch <- c.created.mustNewConstMetric(float64(rep.Created), rep.Name)
+		c.info.desc = prometheus.NewDesc(
+			prometheus.BuildFQName(namespace, "volume", "info"),
+			"Volume information.",
+			volumeLabels, nil,
+		)
+		c.created.desc = prometheus.NewDesc(
+			prometheus.BuildFQName(namespace, "volume", "created_seconds"),
+			"Volume creation time in unixtime.",
+			createdLabels, nil,
+		)
+
+		reports, err := pdcs.Volumes(instance)
+		if err != nil {
+			return err
+		}
+
+		for _, rep := range reports {
+			ch <- c.info.mustNewConstMetric(1, append(labelsValue, rep.Name, rep.Driver, rep.MountPoint)...)
+
+			if enhanceAllMetrics {
+				ch <- c.created.mustNewConstMetric(float64(rep.Created), append(labelsValue, rep.Name, rep.Driver, rep.MountPoint)...)
+
+				continue
+			}
+
+			ch <- c.created.mustNewConstMetric(float64(rep.Created), append(labelsValue, rep.Name)...)
+		}
 	}
 
 	return nil

@@ -15,9 +15,10 @@ var _ = Describe("Pdcs/Image", func() {
 		_, err := exec.Command("podman", "image", "pull", testImage).Output()
 		Expect(err).To(BeNil())
 
-		pdcs.UpdateImages()
+		instance := pdcs.SetupRegistry(nil)[0]
+		pdcs.UpdateImages(instance)
 
-		podmanImages, err := pdcs.Images()
+		podmanImages, err := pdcs.Images(instance)
 		Expect(err).To(BeNil())
 
 		imageFound := false

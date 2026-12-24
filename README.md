@@ -7,7 +7,9 @@
 
 Prometheus exporter for podman environment exposing containers, pods, images, volumes and networks information.
 
-prometheus-podman-exporter uses the podman (libpod) library to fetch the statistics and therefore no need to enable podman.socket service unless using the container image.
+By default, prometheus-podman-exporter uses the podman (libpod) library to fetch statistics from the local Podman instance, so there is no need to enable the `podman.socket` service unless using the container image.
+
+Alternatively, it can collect metrics from one or more Podman instances through their API sockets using the `--podman.sockets` flag.
 
 - [**Compatibility matrix**](#compatibility-matrix-with-podman)
 - [**Installation**](#installation)
@@ -50,6 +52,7 @@ Flags:
                                                      collector.store_labels must be set to false for this to take effect.
   -d, --debug                                        Set log level to debug.
   -h, --help                                         help for prometheus-podman-exporter
+      --podman.sockets stringToString                Use podman socket instead of libpod library (default [])
       --version                                      Print version and exit.
       --web.config.file string                       [EXPERIMENTAL] Path to configuration file that can enable TLS or authentication.
   -e, --web.disable-exporter-metrics                 Exclude metrics about the exporter itself (promhttp_*, process_*, go_*).
@@ -71,6 +74,39 @@ Container statistics collection times out after one second by default. For hosts
 The exporter uses plain HTTP without any form of authentication to expose the metrics by default.
 Use `--web.config.file` with a configuration file to use TLS for confidentiality and/or to enable authentication.
 Visit [this page](https://github.com/prometheus/exporter-toolkit/blob/master/docs/web-configuration.md) for more information about the syntax of the configuration file.
+
+### Multiple Podman Instances
+
+By default, the exporter uses the local libpod library to collect metrics. No Podman socket is required in this mode.
+
+To monitor Podman instances through their API sockets, use the `--podman.sockets` flag. Each socket must be assigned a unique name, which is used as the `podman_instance` label in exported metrics.
+
+For example, to monitor a rootless Podman instance:
+
+```bash
+$ ./bin/prometheus-podman-exporter \
+    --podman.sockets local=unix:///run/user/1000/podman/podman.sock
+```
+
+Multiple Podman instances can be configured by providing multiple name-to-socket mappings:
+
+```bash
+$ ./bin/prometheus-podman-exporter \
+    --podman.sockets local=unix:///run/user/1000/podman/podman.sock,worker=unix:///run/user/1001/podman/podman.sock
+```
+
+The exporter collects metrics from all configured instances and adds a `podman_instance` label to distinguish them.
+
+For example:
+
+```text
+podman_container_info{podman_instance="local",name="web"} 1
+podman_container_info{podman_instance="worker",name="database"} 1
+```
+
+When `--podman.sockets` is configured, the exporter monitors only the specified socket instances. It does not additionally collect metrics from the local libpod instance.
+
+Make sure the exporter process has permission to access all configured Podman sockets.
 
 ## Collectors
 The table below list all existing collector and their description.

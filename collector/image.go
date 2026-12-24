@@ -8,10 +8,11 @@ import (
 )
 
 type imageCollector struct {
-	info    typedDesc
-	size    typedDesc
-	created typedDesc
-	logger  *slog.Logger
+	info      typedDesc
+	size      typedDesc
+	created   typedDesc
+	logger    *slog.Logger
+	instances []pdcs.PodmanInstance
 }
 
 type imageDescLabels struct {
@@ -24,7 +25,7 @@ func init() {
 }
 
 // NewImageStatsCollector returns a Collector exposing image stats information.
-func NewImageStatsCollector(logger *slog.Logger) (Collector, error) {
+func NewImageStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInstance) (Collector, error) {
 	return &imageCollector{
 		info: typedDesc{
 			nil, prometheus.GaugeValue,
@@ -35,7 +36,8 @@ func NewImageStatsCollector(logger *slog.Logger) (Collector, error) {
 		created: typedDesc{
 			nil, prometheus.GaugeValue,
 		},
-		logger: logger,
+		logger:    logger,
+		instances: instances,
 	}, nil
 }
 
@@ -43,59 +45,61 @@ func NewImageStatsCollector(logger *slog.Logger) (Collector, error) {
 func (c *imageCollector) Update(ch chan<- prometheus.Metric) error {
 	imgLabels := imageDefaultLabels
 
-	reports, err := pdcs.Images()
-	if err != nil {
-		return err
-	}
-
-	for _, rep := range reports {
-		imageLabelsInfo := c.getImageDescLabels(rep)
-
-		if enhanceAllMetrics {
-			imgLabels = imageLabelsInfo.labels
+	for _, instance := range c.instances {
+		reports, err := pdcs.Images(instance)
+		if err != nil {
+			return err
 		}
 
-		infoDesc := prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "image", "info"),
-			"Image information.",
-			imageLabelsInfo.labels, nil,
-		)
+		for _, rep := range reports {
+			imageLabelsInfo := c.getImageDescLabels(rep, instance.Name)
 
-		sizeDesc := prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "image", "size"),
-			"Image size.",
-			imgLabels, nil,
-		)
+			if enhanceAllMetrics {
+				imgLabels = imageLabelsInfo.labels
+			}
 
-		createdDesc := prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "image", "created_seconds"),
-			"Image creation time in unixtime.",
-			imgLabels, nil,
-		)
+			infoDesc := prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "image", "info"),
+				"Image information.",
+				imageLabelsInfo.labels, nil,
+			)
 
-		c.info.desc = infoDesc
-		c.created.desc = createdDesc
-		c.size.desc = sizeDesc
+			sizeDesc := prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "image", "size"),
+				"Image size.",
+				imgLabels, nil,
+			)
 
-		ch <- c.info.mustNewConstMetric(1, imageLabelsInfo.labelsValue...)
+			createdDesc := prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "image", "created_seconds"),
+				"Image creation time in unixtime.",
+				imgLabels, nil,
+			)
 
-		if enhanceAllMetrics {
-			ch <- c.size.mustNewConstMetric(float64(rep.Size), imageLabelsInfo.labelsValue...)
+			c.info.desc = infoDesc
+			c.created.desc = createdDesc
+			c.size.desc = sizeDesc
 
-			ch <- c.created.mustNewConstMetric(float64(rep.Created), imageLabelsInfo.labelsValue...)
+			ch <- c.info.mustNewConstMetric(1, imageLabelsInfo.labelsValue...)
 
-			continue
+			if enhanceAllMetrics {
+				ch <- c.size.mustNewConstMetric(float64(rep.Size), imageLabelsInfo.labelsValue...)
+
+				ch <- c.created.mustNewConstMetric(float64(rep.Created), imageLabelsInfo.labelsValue...)
+
+				continue
+			}
+
+			ch <- c.size.mustNewConstMetric(float64(rep.Size), rep.ID, rep.Repository, rep.Tag)
+
+			ch <- c.created.mustNewConstMetric(float64(rep.Created), rep.ID, rep.Repository, rep.Tag)
 		}
-
-		ch <- c.size.mustNewConstMetric(float64(rep.Size), rep.ID, rep.Repository, rep.Tag)
-
-		ch <- c.created.mustNewConstMetric(float64(rep.Created), rep.ID, rep.Repository, rep.Tag)
 	}
 
 	return nil
 }
 
-func (c *imageCollector) getImageDescLabels(rep pdcs.Image) *imageDescLabels {
+func (c *imageCollector) getImageDescLabels(rep pdcs.Image, instance string) *imageDescLabels {
 	imageLabels := imageDescDefaultLabels
 	imageLabelsValue := []string{rep.ID, rep.ParentID, rep.Repository, rep.Tag, rep.Digest} //nolint:prealloc
 
@@ -103,6 +107,12 @@ func (c *imageCollector) getImageDescLabels(rep pdcs.Image) *imageDescLabels {
 
 	imageLabels = append(imageLabels, extraLabels...)
 	imageLabelsValue = append(imageLabelsValue, extraValues...)
+
+	// have instance label
+	if len(instance) != 0 {
+		imageLabels = append(imageLabels, labelInstance)
+		imageLabelsValue = append(imageLabelsValue, instance)
+	}
 
 	imgDescLabels := imageDescLabels{
 		labels:      imageLabels,

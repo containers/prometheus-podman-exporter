@@ -13,6 +13,7 @@ type podCollector struct {
 	numOfContainers typedDesc
 	created         typedDesc
 	logger          *slog.Logger
+	instances       []pdcs.PodmanInstance
 }
 
 type podDescLabels struct {
@@ -25,7 +26,7 @@ func init() {
 }
 
 // NewPodStatsCollector returns a Collector exposing pod stats information.
-func NewPodStatsCollector(logger *slog.Logger) (Collector, error) {
+func NewPodStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInstance) (Collector, error) {
 	return &podCollector{
 		info: typedDesc{
 			nil, prometheus.GaugeValue,
@@ -39,7 +40,8 @@ func NewPodStatsCollector(logger *slog.Logger) (Collector, error) {
 		created: typedDesc{
 			nil, prometheus.GaugeValue,
 		},
-		logger: logger,
+		logger:    logger,
+		instances: instances,
 	}, nil
 }
 
@@ -47,69 +49,72 @@ func NewPodStatsCollector(logger *slog.Logger) (Collector, error) {
 func (c *podCollector) Update(ch chan<- prometheus.Metric) error {
 	defaultPodLabels := podDefaultLabels
 
-	reports, err := pdcs.Pods()
-	if err != nil {
-		return err
-	}
+	for _, instance := range c.instances {
 
-	for _, rep := range reports {
-		podLabelsInfo := c.getPodDescLabels(rep)
-
-		if enhanceAllMetrics {
-			defaultPodLabels = podLabelsInfo.labels
+		reports, err := pdcs.Pods(instance)
+		if err != nil {
+			return err
 		}
 
-		infoDesc := prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "pod", "info"),
-			"Pod information",
-			podLabelsInfo.labels, nil,
-		)
+		for _, rep := range reports {
+			podLabelsInfo := c.getPodDescLabels(rep, instance)
 
-		stateDesc := prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "pod", "state"),
-			"Pods current state current state (-1=unknown,0=created,1=error,2=exited,3=paused,4=running,5=degraded,6=stopped).",
-			defaultPodLabels, nil)
+			if enhanceAllMetrics {
+				defaultPodLabels = podLabelsInfo.labels
+			}
 
-		numOfCntDesc := prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "pod", "containers"),
-			"Number of containers in a pod.",
-			defaultPodLabels, nil,
-		)
+			infoDesc := prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "pod", "info"),
+				"Pod information",
+				podLabelsInfo.labels, nil,
+			)
 
-		createdDesc := prometheus.NewDesc(
-			prometheus.BuildFQName(namespace, "pod", "created_seconds"),
-			"Pods creation time in unixtime.",
-			defaultPodLabels, nil,
-		)
+			stateDesc := prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "pod", "state"),
+				"Pods current state current state (-1=unknown,0=created,1=error,2=exited,3=paused,4=running,5=degraded,6=stopped).",
+				defaultPodLabels, nil)
 
-		c.info.desc = infoDesc
-		c.state.desc = stateDesc
-		c.numOfContainers.desc = numOfCntDesc
-		c.created.desc = createdDesc
+			numOfCntDesc := prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "pod", "containers"),
+				"Number of containers in a pod.",
+				defaultPodLabels, nil,
+			)
 
-		ch <- c.info.mustNewConstMetric(1, podLabelsInfo.labelsValue...)
+			createdDesc := prometheus.NewDesc(
+				prometheus.BuildFQName(namespace, "pod", "created_seconds"),
+				"Pods creation time in unixtime.",
+				defaultPodLabels, nil,
+			)
 
-		if enhanceAllMetrics {
-			ch <- c.state.mustNewConstMetric(float64(rep.State), podLabelsInfo.labelsValue...)
+			c.info.desc = infoDesc
+			c.state.desc = stateDesc
+			c.numOfContainers.desc = numOfCntDesc
+			c.created.desc = createdDesc
 
-			ch <- c.numOfContainers.mustNewConstMetric(float64(rep.NumOfContainers), podLabelsInfo.labelsValue...)
+			ch <- c.info.mustNewConstMetric(1, podLabelsInfo.labelsValue...)
 
-			ch <- c.created.mustNewConstMetric(float64(rep.Created), podLabelsInfo.labelsValue...)
+			if enhanceAllMetrics {
+				ch <- c.state.mustNewConstMetric(float64(rep.State), podLabelsInfo.labelsValue...)
 
-			continue
+				ch <- c.numOfContainers.mustNewConstMetric(float64(rep.NumOfContainers), podLabelsInfo.labelsValue...)
+
+				ch <- c.created.mustNewConstMetric(float64(rep.Created), podLabelsInfo.labelsValue...)
+
+				continue
+			}
+
+			ch <- c.state.mustNewConstMetric(float64(rep.State), rep.ID)
+
+			ch <- c.numOfContainers.mustNewConstMetric(float64(rep.NumOfContainers), rep.ID)
+
+			ch <- c.created.mustNewConstMetric(float64(rep.Created), rep.ID)
 		}
-
-		ch <- c.state.mustNewConstMetric(float64(rep.State), rep.ID)
-
-		ch <- c.numOfContainers.mustNewConstMetric(float64(rep.NumOfContainers), rep.ID)
-
-		ch <- c.created.mustNewConstMetric(float64(rep.Created), rep.ID)
 	}
 
 	return nil
 }
 
-func (c *podCollector) getPodDescLabels(rep pdcs.Pod) *podDescLabels {
+func (c *podCollector) getPodDescLabels(rep pdcs.Pod, instance pdcs.PodmanInstance) *podDescLabels {
 	podLabels := podDescDefaultLabels
 	podLabelsValue := []string{rep.ID, rep.Name, rep.InfraID} //nolint:prealloc
 
@@ -117,6 +122,12 @@ func (c *podCollector) getPodDescLabels(rep pdcs.Pod) *podDescLabels {
 
 	podLabels = append(podLabels, extraLabels...)
 	podLabelsValue = append(podLabelsValue, extraValues...)
+
+	// have instance label
+	if len(instance.Name) != 0 {
+		podLabels = append(podLabels, labelInstance)
+		podLabelsValue = append(podLabelsValue, instance.Name)
+	}
 
 	pDescLabels := podDescLabels{
 		labels:      podLabels,

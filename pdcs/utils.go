@@ -190,6 +190,14 @@ func portsToString(ports []types.PortMapping) string {
 	return display[:len(display)-2]
 }
 
+func getCacheID(instance string, id string) string {
+	id = getID(id)
+	if len(instance) == 0 {
+		return id
+	}
+	return instance + "/" + id
+}
+
 func getID(id string) string {
 	if len(id) > 0 {
 		if len(id) >= idLimit {

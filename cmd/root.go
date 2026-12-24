@@ -127,4 +127,7 @@ func init() {
 
 	rootCmd.Flags().BoolP("collector.enhance-metrics", "", false,
 		"enhance all metrics with the same field as for their podman_<...>_info metrics.")
+
+	rootCmd.Flags().StringToStringP("podman.sockets", "", nil,
+		"Use podman socket instead of libpod library")
 }
