@@ -2,12 +2,15 @@
 .PHONY: all
 all:  vet test
 
-# Total procs for the two lanes; defaults to what suits a 36-core machine, capped at this machine's cores. Lower it with `make test TEST_PROCS=8`.
-TEST_PROCS ?= $(shell n=$$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4); echo $$(( n < 20 ? n : 20 )))
+# The test plan's procs scale to fit this machine's GOMAXPROCS, which an inherited GOMAXPROCS lowers. Or set the plan's total: `make test TEST_PROCS=8`,
+# or any -plan-proc-scale: `make test PLAN_SCALE=0.5` (TEST_SCALE, its old name, still works).
+# Narrow it with GINKGO_FLAGS: `make test GINKGO_FLAGS='--focus=billing'`.
+PLAN_SCALE = $(or $(TEST_SCALE),$(if $(TEST_PROCS),max-procs:$(TEST_PROCS),fit))
 
+# A built ginkgo, not `go run`, so signals reach ginkgo itself.
 .PHONY: test
 test:
-	scripts/test-lanes.sh $(TEST_PROCS) 4/5 "./integration" -- -randomize-all -keep-going
+	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && go build -o "$$tmp/ginkgo" ./ginkgo && "$$tmp/ginkgo" -plan=test -plan-proc-scale=$(PLAN_SCALE) $(GINKGO_FLAGS)
 
 .PHONY: vet
 vet:
