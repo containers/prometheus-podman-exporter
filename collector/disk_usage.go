@@ -45,6 +45,7 @@ func (c *diskUsageCollector) Update(ch chan<- prometheus.Metric) error {
 		}
 
 		var labels []string
+
 		var labelsValue []string
 
 		// have instance label

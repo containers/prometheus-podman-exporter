@@ -186,4 +186,4 @@ require (
 	tags.cncf.io/container-device-interface/specs-go v1.1.1 // indirect
 )
 
- //replace github.com/containers/prometheus-podman-exporter => ../prometheus-podman-exporter
+//replace github.com/containers/prometheus-podman-exporter => ../prometheus-podman-exporter

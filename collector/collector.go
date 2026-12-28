@@ -156,7 +156,11 @@ func (d *typedDesc) mustNewConstMetric(value float64, labels ...string) promethe
 	return prometheus.MustNewConstMetric(d.desc, d.valueType, value, labels...)
 }
 
-func registerCollector(collector string, enabledByDefault bool, factory func(logger *slog.Logger, instances []pdcs.PodmanInstance) (Collector, error)) {
+func registerCollector(
+	collector string,
+	enabledByDefault bool,
+	factory func(logger *slog.Logger, instances []pdcs.PodmanInstance) (Collector, error),
+) {
 	collectorState[collector] = enabledByDefault
 	factories[collector] = factory
 }

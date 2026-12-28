@@ -50,7 +50,6 @@ func (c *podCollector) Update(ch chan<- prometheus.Metric) error {
 	defaultPodLabels := podDefaultLabels
 
 	for _, instance := range c.instances {
-
 		reports, err := pdcs.Pods(instance)
 		if err != nil {
 			return err
@@ -116,7 +115,7 @@ func (c *podCollector) Update(ch chan<- prometheus.Metric) error {
 
 func (c *podCollector) getPodDescLabels(rep pdcs.Pod, instance pdcs.PodmanInstance) *podDescLabels {
 	podLabels := podDescDefaultLabels
-	podLabelsValue := []string{rep.ID, rep.Name, rep.InfraID} //nolint:prealloc
+	podLabelsValue := []string{rep.ID, rep.Name, rep.InfraID}
 
 	extraLabels, extraValues := c.getExtraLabelsAndValues(podLabels, rep)
 

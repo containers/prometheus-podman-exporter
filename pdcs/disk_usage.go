@@ -119,6 +119,7 @@ func StartDiskUsageTicker(logger *slog.Logger, instances []PodmanInstance, durat
 		for {
 			<-ticker.C
 			logger.Info("update disk usage cache")
+
 			for _, instance := range instances {
 				updateDiskUsage(instance)
 			}

@@ -195,6 +195,7 @@ func getCacheID(instance string, id string) string {
 	if len(instance) == 0 {
 		return id
 	}
+
 	return instance + "/" + id
 }
 

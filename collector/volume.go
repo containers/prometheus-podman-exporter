@@ -20,7 +20,6 @@ func init() {
 
 // NewVolumeStatsCollector returns a Collector exposing volume stats information.
 func NewVolumeStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInstance) (Collector, error) {
-
 	return &volumeCollector{
 		info: typedDesc{
 			nil, prometheus.GaugeValue,
@@ -35,11 +34,11 @@ func NewVolumeStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInstanc
 
 // Update reads and exposes networks stats.
 func (c *volumeCollector) Update(ch chan<- prometheus.Metric) error {
-
 	for _, instance := range c.instances {
-
 		var createdLabels []string
-		var volumeLabels []string
+
+		volumeLabels := make([]string, 0, len(volumeDefaultLabels)+1)
+
 		var labelsValue []string
 
 		// have instance label
@@ -48,6 +47,7 @@ func (c *volumeCollector) Update(ch chan<- prometheus.Metric) error {
 			volumeLabels = []string{labelInstance}
 			labelsValue = []string{instance.Name}
 		}
+
 		volumeLabels = append(volumeLabels, volumeDefaultLabels...)
 
 		if enhanceAllMetrics {
@@ -76,7 +76,10 @@ func (c *volumeCollector) Update(ch chan<- prometheus.Metric) error {
 			ch <- c.info.mustNewConstMetric(1, append(labelsValue, rep.Name, rep.Driver, rep.MountPoint)...)
 
 			if enhanceAllMetrics {
-				ch <- c.created.mustNewConstMetric(float64(rep.Created), append(labelsValue, rep.Name, rep.Driver, rep.MountPoint)...)
+				ch <- c.created.mustNewConstMetric(
+					float64(rep.Created),
+					append(labelsValue, rep.Name, rep.Driver, rep.MountPoint)...,
+				)
 
 				continue
 			}

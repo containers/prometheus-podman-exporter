@@ -52,6 +52,7 @@ func (c *networkCollector) Update(ch chan<- prometheus.Metric) error {
 				"Network information.",
 				labels, nil,
 			)
+
 			c.info.desc = infoDesc
 			ch <- c.info.mustNewConstMetric(1, labelsValue...)
 		}

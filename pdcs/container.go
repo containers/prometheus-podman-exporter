@@ -149,7 +149,6 @@ func ContainersStats(instance PodmanInstance) ([]ContainerStat, error) {
 		ctx,
 		[]string{},
 		entities.ContainerStatsOptions{Stream: false, Interval: 1})
-
 	if err != nil {
 		return stat, err
 	}
@@ -232,6 +231,7 @@ func StartCacheSizeTicker(logger *slog.Logger, instances []PodmanInstance, durat
 		for {
 			<-ticker.C
 			logger.Info("update container size cache")
+
 			for _, instance := range instances {
 				updateContainerSize(logger, instance)
 			}

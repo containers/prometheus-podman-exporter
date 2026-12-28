@@ -130,7 +130,6 @@ func (c *containerCollector) Update(ch chan<- prometheus.Metric) error {
 	defaultContainersLabel := []string{"id", "pod_id", "pod_name"}
 
 	for _, instance := range c.instances {
-
 		reports, err := pdcs.Containers(instance)
 		if err != nil {
 			return err
@@ -455,7 +454,7 @@ func (c *containerCollector) updateStats(
 
 func (c *containerCollector) getContainerDescLabel(rep pdcs.Container, instance string) *containerDescLabels {
 	containerLabels := containerDefaultLabels
-	containerLabelsValue := []string{rep.ID, rep.Name, rep.Image, rep.ImageID, rep.Ports, rep.PodID, rep.PodName} //nolint:prealloc,lll
+	containerLabelsValue := []string{rep.ID, rep.Name, rep.Image, rep.ImageID, rep.Ports, rep.PodID, rep.PodName} //nolint:lll
 
 	extraLabels, extraValues := c.getExtraLabelsAndValues(containerLabels, rep)
 

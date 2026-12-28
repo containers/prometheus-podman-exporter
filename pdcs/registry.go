@@ -26,11 +26,12 @@ func SetupRegistry(sockets map[string]string) []PodmanInstance {
 	// disable logrus output
 	logrus.SetOutput(io.Discard)
 
-	var intances []PodmanInstance
+	var instances []PodmanInstance
 
 	if len(sockets) == 0 {
 		// use libpod
 		registry.PodmanConfig()
+
 		containerEngine, err := registry.NewContainerEngine(&cobra.Command{}, []string{})
 		if err != nil {
 			log.Fatal(err)
@@ -40,16 +41,17 @@ func SetupRegistry(sockets map[string]string) []PodmanInstance {
 		if err != nil {
 			log.Fatal(err)
 		}
-		intances = []PodmanInstance{
+
+		instances = []PodmanInstance{
 			{Name: "", ContainerEngine: containerEngine, ImageEngine: imageEngine},
 		}
 	} else {
 		// use podman socket
-		intances = make([]PodmanInstance, len(sockets))
+		instances = make([]PodmanInstance, len(sockets))
 
 		i := 0
-		for instance, socket := range sockets {
 
+		for instance, socket := range sockets {
 			ctx, err := bindings.NewConnection(
 				pdcsContext,
 				socket,
@@ -58,7 +60,7 @@ func SetupRegistry(sockets map[string]string) []PodmanInstance {
 				log.Fatal(err)
 			}
 
-			intances[i] = PodmanInstance{
+			instances[i] = PodmanInstance{
 				Name:            instance,
 				ContainerEngine: &tunnel.ContainerEngine{ClientCtx: ctx},
 				ImageEngine:     &tunnel.ImageEngine{ClientCtx: ctx},
@@ -70,13 +72,15 @@ func SetupRegistry(sockets map[string]string) []PodmanInstance {
 	// init Reps map
 	imageReps = make(map[string]*ImageReport)
 	diskUsageReps = make(map[string]*diskUsageReport)
-	for _, instance := range intances {
+
+	for _, instance := range instances {
 		imageReps[instance.Name] = &ImageReport{}
 		diskUsageReps[instance.Name] = &diskUsageReport{}
 	}
 
 	cntSizeCache.cache = make(map[string]containerSize)
-	return intances
+
+	return instances
 }
 
 func GetContext() context.Context {

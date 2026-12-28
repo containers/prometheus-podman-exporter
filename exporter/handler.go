@@ -59,7 +59,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	filteredHandler.ServeHTTP(w, r)
 }
 
-func newHandler(disableExporterMetrics bool, maxRequests int, logger *slog.Logger, instances []pdcs.PodmanInstance) *handler {
+func newHandler(
+	disableExporterMetrics bool,
+	maxRequests int,
+	logger *slog.Logger,
+	instances []pdcs.PodmanInstance,
+) *handler {
 	h := &handler{
 		exporterMetricsRegistry: prometheus.NewRegistry(),
 		maxRequests:             maxRequests,

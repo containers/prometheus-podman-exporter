@@ -48,7 +48,8 @@ func (c *systemCollector) Update(ch chan<- prometheus.Metric) error {
 			return err
 		}
 
-		var labels []string
+		labels := make([]string, 0, len(systemDefaultLabels)+1)
+
 		var labelsValue []string
 
 		// have instance label
@@ -56,6 +57,7 @@ func (c *systemCollector) Update(ch chan<- prometheus.Metric) error {
 			labels = []string{labelInstance}
 			labelsValue = []string{instance.Name}
 		}
+
 		labels = append(labels, systemDefaultLabels...)
 
 		c.podmanVer.desc = prometheus.NewDesc(

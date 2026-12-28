@@ -101,7 +101,7 @@ func (c *imageCollector) Update(ch chan<- prometheus.Metric) error {
 
 func (c *imageCollector) getImageDescLabels(rep pdcs.Image, instance string) *imageDescLabels {
 	imageLabels := imageDescDefaultLabels
-	imageLabelsValue := []string{rep.ID, rep.ParentID, rep.Repository, rep.Tag, rep.Digest} //nolint:prealloc
+	imageLabelsValue := []string{rep.ID, rep.ParentID, rep.Repository, rep.Tag, rep.Digest}
 
 	extraLabels, extraValues := c.getExtraLabelsAndValues(imageLabels, rep)
 
