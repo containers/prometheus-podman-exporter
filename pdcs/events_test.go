@@ -12,12 +12,13 @@ import (
 
 var _ = Describe("Pdcs/Events", func() {
 	It("EventStreamer", func() {
-		podmanImages, err := pdcs.Images()
+		instances := pdcs.SetupRegistry(nil)
+		podmanImages, err := pdcs.Images(instances[0])
 		Expect(err).To(BeNil())
 
 		imageCount01 := len(podmanImages)
 		logger := promslog.New(&promslog.Config{})
-		go pdcs.StartEventStreamer(logger, true)
+		go pdcs.StartEventStreamer(logger, instances, true)
 
 		testImage := "quay.io/libpod/alpine"
 
@@ -26,7 +27,7 @@ var _ = Describe("Pdcs/Events", func() {
 
 		time.Sleep(8 * time.Second)
 
-		podmanImages, err = pdcs.Images()
+		podmanImages, err = pdcs.Images(instances[0])
 		Expect(err).To(BeNil())
 
 		imageCount02 := len(podmanImages)

@@ -37,6 +37,7 @@ type exporterOptions struct {
 	enableSystem              bool
 	enableDiskUsage           bool
 	enhanceMetrics            bool
+	podmanSockets             map[string]string
 }
 
 // Start starts prometheus exporter.
@@ -71,9 +72,13 @@ func Start(cmd *cobra.Command, _ []string) error {
 	logger.Info("starting podman-prometheus-exporter", "version", version.Info())
 	logger.Info("metrics", "enhanced", cmdOptions.enhanceMetrics)
 
+	// setup podman registry and container stat timeout
+	pdcs.SetContainerStatsTimeout(logger, cmdOptions.containerStatsTimeout)
+	instances := pdcs.SetupRegistry(cmdOptions.podmanSockets)
+
 	http.Handle(
 		cmdOptions.webTelemetryPath,
-		newHandler(cmdOptions.webDisableExporterMetrics, cmdOptions.webMaxRequests, logger),
+		newHandler(cmdOptions.webDisableExporterMetrics, cmdOptions.webMaxRequests, logger, instances),
 	)
 
 	http.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
@@ -89,19 +94,15 @@ func Start(cmd *cobra.Command, _ []string) error {
 		}
 	})
 
-	// setup podman registry and container stat timeout
-	pdcs.SetContainerStatsTimeout(logger, cmdOptions.containerStatsTimeout)
-	pdcs.SetupRegistry()
-
 	// start podman event streamer and initiate first update.
 	updateImages := cmdOptions.enableAll || cmdOptions.enableImages
 
-	go pdcs.StartEventStreamer(logger, updateImages)
+	go pdcs.StartEventStreamer(logger, instances, updateImages)
 
-	pdcs.StartCacheSizeTicker(logger, cmdOptions.cacheDuration)
+	pdcs.StartCacheSizeTicker(logger, instances, cmdOptions.cacheDuration)
 
 	if cmdOptions.enableAll || cmdOptions.enableDiskUsage {
-		pdcs.StartDiskUsageTicker(logger, cmdOptions.cacheDuration)
+		pdcs.StartDiskUsageTicker(logger, instances, cmdOptions.cacheDuration)
 	}
 
 	logger.Info("Listening on", "addresses", cmdOptions.webListen)
@@ -270,6 +271,11 @@ func parseOptions(cmd *cobra.Command) (*exporterOptions, error) { //nolint:cyclo
 		return nil, err
 	}
 
+	podmanSockets, err := cmd.Flags().GetStringToString("podman.sockets")
+	if err != nil {
+		return nil, err
+	}
+
 	return &exporterOptions{
 		debug:                     debug,
 		webListen:                 webListen,
@@ -289,5 +295,6 @@ func parseOptions(cmd *cobra.Command) (*exporterOptions, error) { //nolint:cyclo
 		enableDiskUsage:           enableDiskUsage,
 		cacheDuration:             cacheDuration,
 		enhanceMetrics:            enhanceMetrics,
+		podmanSockets:             podmanSockets,
 	}, nil
 }

@@ -68,9 +68,11 @@ var _ = Describe("Pdcs/DiskUsage", func() {
 			"-v", testVolumeUsed+":/data", testImage).Output()
 		Expect(err).To(BeNil())
 
-		pdcs.UpdateDiskUsage()
+		instance := pdcs.SetupRegistry(nil)[0]
 
-		diskUsage, err := pdcs.DiskUsageSummary()
+		pdcs.UpdateDiskUsage(instance)
+
+		diskUsage, err := pdcs.DiskUsageSummary(instance)
 		Expect(err).To(BeNil())
 
 		output, err := exec.Command("podman", "system", "df", "--format", "json").Output()

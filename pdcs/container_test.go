@@ -16,31 +16,33 @@ import (
 var _ = Describe("Pdcs/Container", func() {
 	It("StoreContainerSize keeps last known sizes after a failed refresh", func() {
 		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+		instance := pdcs.SetupRegistry(nil)[0]
+
 		cntID := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-		pdcs.StoreContainerSize(logger, []entities.ListContainer{
+		pdcs.StoreContainerSize(logger, instance, []entities.ListContainer{
 			{ID: cntID, Size: &psdefine.ContainerSize{RwSize: 10, RootFsSize: 20}},
 		}, nil)
 
-		rwSize, rootFsSize, ok := pdcs.CachedContainerSize(cntID)
+		rwSize, rootFsSize, ok := pdcs.CachedContainerSize(instance.Name, cntID)
 		Expect(ok).To(BeTrue())
 		Expect(rwSize).To(Equal(int64(10)))
 		Expect(rootFsSize).To(Equal(int64(20)))
 
 		// a failed refresh (e.g. "database is locked") keeps the cached sizes.
-		pdcs.StoreContainerSize(logger, nil, errors.New("database is locked"))
+		pdcs.StoreContainerSize(logger, instance, nil, errors.New("database is locked"))
 
-		rwSize, rootFsSize, ok = pdcs.CachedContainerSize(cntID)
+		rwSize, rootFsSize, ok = pdcs.CachedContainerSize(instance.Name, cntID)
 		Expect(ok).To(BeTrue())
 		Expect(rwSize).To(Equal(int64(10)))
 		Expect(rootFsSize).To(Equal(int64(20)))
 
 		// the next successful refresh updates the cache again.
-		pdcs.StoreContainerSize(logger, []entities.ListContainer{
+		pdcs.StoreContainerSize(logger, instance, []entities.ListContainer{
 			{ID: cntID, Size: &psdefine.ContainerSize{RwSize: 30, RootFsSize: 40}},
 		}, nil)
 
-		rwSize, rootFsSize, ok = pdcs.CachedContainerSize(cntID)
+		rwSize, rootFsSize, ok = pdcs.CachedContainerSize(instance.Name, cntID)
 		Expect(ok).To(BeTrue())
 		Expect(rwSize).To(Equal(int64(30)))
 		Expect(rootFsSize).To(Equal(int64(40)))
@@ -56,7 +58,9 @@ var _ = Describe("Pdcs/Container", func() {
 		_, err = exec.Command("podman", "container", "create", "--name", testCntName, testImage).Output()
 		Expect(err).To(BeNil())
 
-		podmanContainers, err := pdcs.Containers()
+		instance := pdcs.SetupRegistry(nil)[0]
+
+		podmanContainers, err := pdcs.Containers(instance)
 		Expect(err).To(BeNil())
 
 		cntFound := false

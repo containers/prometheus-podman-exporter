@@ -14,7 +14,8 @@ var _ = Describe("Pdcs/Pod", func() {
 		_, err := exec.Command("podman", "pod", "create", testPodName).Output()
 		Expect(err).To(BeNil())
 
-		podmanPods, err := pdcs.Pods()
+		instance := pdcs.SetupRegistry(nil)[0]
+		podmanPods, err := pdcs.Pods(instance)
 		Expect(err).To(BeNil())
 
 		podFound := false

@@ -48,6 +48,7 @@ var _ = BeforeSuite(func() {
 	rootCmd.Flags().Duration("collector.cache-duration", time.Hour, "")
 	rootCmd.Flags().Duration("collector.container-stats-timeout", time.Second, "")
 	rootCmd.Flags().BoolP("collector.enhance-metrics", "", true, "")
+	rootCmd.Flags().StringToStringP("podman.sockets", "", nil, "")
 
 	go func() {
 		err := exporter.Start(rootCmd, nil)

@@ -5,11 +5,10 @@ import (
 	"sync"
 
 	"go.podman.io/image/v5/docker/reference"
-	"go.podman.io/podman/v6/cmd/podman/registry"
 	"go.podman.io/podman/v6/pkg/domain/entities"
 )
 
-var imageRep ImageReport
+var imageReps map[string]*ImageReport
 
 type ImageReport struct {
 	images    []Image
@@ -30,7 +29,8 @@ type Image struct {
 }
 
 // Images returns list of images (Image).
-func Images() ([]Image, error) {
+func Images(instance PodmanInstance) ([]Image, error) {
+	imageRep := imageReps[instance.Name]
 	imageRep.repLock.Lock()
 	defer imageRep.repLock.Unlock()
 
@@ -43,10 +43,11 @@ func Images() ([]Image, error) {
 	return images, nil
 }
 
-func updateImages() {
+func updateImages(instance PodmanInstance) {
 	images := make([]Image, 0)
-	reports, err := registry.ImageEngine().List(pdcsContext, entities.ImageListOptions{All: true})
+	reports, err := instance.ImageEngine.List(pdcsContext, entities.ImageListOptions{All: true})
 
+	imageRep := imageReps[instance.Name]
 	imageRep.repLock.Lock()
 	defer imageRep.repLock.Unlock()
 

@@ -16,7 +16,8 @@ var _ = Describe("Pdcs/Volume", func() {
 		_, err := exec.Command("podman", "volume", "create", testVolName).Output()
 		Expect(err).To(BeNil())
 
-		podmanVolumes, err := pdcs.Volumes()
+		instance := pdcs.SetupRegistry(nil)[0]
+		podmanVolumes, err := pdcs.Volumes(instance)
 		Expect(err).To(BeNil())
 
 		volFound := false

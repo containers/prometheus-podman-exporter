@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"go.podman.io/common/libnetwork/types"
-	"go.podman.io/podman/v6/cmd/podman/registry"
 	"go.podman.io/podman/v6/pkg/domain/entities"
 )
 
@@ -22,10 +21,10 @@ type listPrintReports struct {
 }
 
 // Networks returns list of networks (Network).
-func Networks() ([]Network, error) {
+func Networks(instance PodmanInstance) ([]Network, error) {
 	networks := make([]Network, 0)
 
-	reports, err := registry.ContainerEngine().NetworkList(pdcsContext, entities.NetworkListOptions{})
+	reports, err := instance.ContainerEngine.NetworkList(pdcsContext, entities.NetworkListOptions{})
 	if err != nil {
 		return networks, err
 	}

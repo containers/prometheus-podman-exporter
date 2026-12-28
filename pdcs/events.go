@@ -5,19 +5,21 @@ import (
 	"log"
 	"log/slog"
 
-	"go.podman.io/podman/v6/cmd/podman/registry"
 	"go.podman.io/podman/v6/libpod/events"
 	"go.podman.io/podman/v6/pkg/domain/entities"
 )
 
-func StartEventStreamer(logger *slog.Logger, updateImage bool) { //nolint:cyclop
+func StartEventStreamer(logger *slog.Logger, instances []PodmanInstance, updateImage bool) {
 	var eventOptions entities.EventsOptions
 
 	logger.Info("starting podman event streamer")
 
 	if updateImage {
 		logger.Debug("update images")
-		updateImages()
+
+		for _, instance := range instances {
+			updateImages(instance)
+		}
 	}
 
 	errChannel := make(chan error)
@@ -32,38 +34,52 @@ func StartEventStreamer(logger *slog.Logger, updateImage bool) { //nolint:cyclop
 		go func() {
 			logger.Debug("starting engine event reader")
 
-			err := registry.ContainerEngine().Events(context.Background(), eventOptions)
-			if err != nil {
-				errChannel <- err
-			}
-		}()
-
-		go func() {
-			logger.Debug("starting event reader loop")
-
-			for {
-				select {
-				case event, ok := <-eventChannel:
-					if !ok {
-						logger.Error("podman received event not ok")
-
-						restartChannel <- true
-
-						return
-					}
-
-					if updateImage && event.Event.Type == events.Image {
-						logger.Debug("update images")
-						updateImages()
-					}
-				case err := <-errChannel:
-					if err != nil {
-						log.Fatal(err)
-					}
+			for _, instance := range instances {
+				err := instance.ContainerEngine.Events(context.Background(), eventOptions)
+				if err != nil {
+					errChannel <- err
 				}
 			}
 		}()
 
+		go eventReader(logger, instances, eventChannel, errChannel, restartChannel, updateImage)
+
 		<-restartChannel
+	}
+}
+
+func eventReader(
+	logger *slog.Logger,
+	instances []PodmanInstance,
+	eventChannel chan events.ReadResult,
+	errChannel chan error,
+	restartChannel chan bool,
+	updateImage bool,
+) {
+	logger.Debug("starting event reader loop")
+
+	for {
+		select {
+		case event, ok := <-eventChannel:
+			if !ok {
+				logger.Error("podman received event not ok")
+
+				restartChannel <- true
+
+				return
+			}
+
+			if updateImage && event.Event.Type == events.Image {
+				logger.Debug("update images")
+
+				for _, instance := range instances {
+					updateImages(instance)
+				}
+			}
+		case err := <-errChannel:
+			if err != nil {
+				log.Fatal(err)
+			}
+		}
 	}
 }

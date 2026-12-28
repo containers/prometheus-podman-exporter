@@ -8,7 +8,8 @@ import (
 
 var _ = Describe("Pdcs/System", func() {
 	It("SystemInfo", func() {
-		system, err := pdcs.SystemInfo()
+		instance := pdcs.SetupRegistry(nil)[0]
+		system, err := pdcs.SystemInfo(instance)
 		Expect(err).To(BeNil())
 
 		Expect(system.Buildah).ToNot(BeEmpty())

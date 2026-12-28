@@ -3,7 +3,6 @@ package pdcs
 import (
 	"context"
 
-	"go.podman.io/podman/v6/cmd/podman/registry"
 	"go.podman.io/podman/v6/pkg/domain/entities"
 )
 
@@ -16,10 +15,10 @@ type Volume struct {
 }
 
 // Volumes returns list of volumes (Volume).
-func Volumes() ([]Volume, error) {
+func Volumes(instance PodmanInstance) ([]Volume, error) {
 	volumes := make([]Volume, 0)
 
-	reports, err := registry.ContainerEngine().VolumeList(context.Background(), entities.VolumeListOptions{})
+	reports, err := instance.ContainerEngine.VolumeList(context.Background(), entities.VolumeListOptions{})
 	if err != nil {
 		return nil, err
 	}

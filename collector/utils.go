@@ -25,6 +25,7 @@ const (
 	labelDigest     = "digest"
 	labelMountPoint = "mount_point"
 	labelVersion    = "version"
+	labelInstance   = "podman_instance"
 )
 
 var (
