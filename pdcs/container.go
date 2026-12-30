@@ -2,6 +2,8 @@ package pdcs
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"sync"
@@ -152,20 +154,24 @@ func ContainersStats(instance PodmanInstance) ([]ContainerStat, error) {
 		return stat, err
 	}
 
-	getStat := func() ([]define.ContainerStats, error) {
-		for {
-			select {
-			case <-ctx.Done():
+	var statReport []define.ContainerStats
+	select {
+	case <-ctx.Done():
+		return nil, ErrDeadline
+	case report, ok := <-reports:
+		if !ok {
+			if ctx.Err() != nil {
 				return nil, ErrDeadline
-			case s := <-reports:
-				return s.Stats, nil
 			}
-		}
-	}
 
-	statReport, err := getStat()
-	if err != nil {
-		return nil, err
+			return nil, fmt.Errorf("container stats channel closed before first report: %w", io.ErrUnexpectedEOF)
+		}
+
+		if report.Error != nil {
+			return nil, fmt.Errorf("reading container stats: %w", report.Error)
+		}
+
+		statReport = report.Stats
 	}
 
 	for _, rep := range statReport {
