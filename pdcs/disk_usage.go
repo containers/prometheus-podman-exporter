@@ -1,16 +1,14 @@
 package pdcs
 
 import (
-	"log/slog"
+	"context"
+
 	"sync"
-	"time"
 
 	"go.podman.io/podman/v6/pkg/domain/entities"
 )
 
 const containerStatusRunning = "running"
-
-var diskUsageReps map[string]*diskUsageReport
 
 type diskUsageReport struct {
 	diskUsage DiskUsage
@@ -30,7 +28,7 @@ type DiskUsage struct {
 
 // DiskUsageSummary returns cached podman disk usage summary (DiskUsage).
 func DiskUsageSummary(instance PodmanInstance) (DiskUsage, error) {
-	diskUsageRep := diskUsageReps[instance.Name]
+	diskUsageRep := &instance.cache.disk
 	diskUsageRep.repLock.Lock()
 	defer diskUsageRep.repLock.Unlock()
 
@@ -41,9 +39,9 @@ func DiskUsageSummary(instance PodmanInstance) (DiskUsage, error) {
 	return diskUsageRep.diskUsage, nil
 }
 
-func updateDiskUsage(instance PodmanInstance) {
-	diskUsageRep := diskUsageReps[instance.Name]
-	report, err := instance.ContainerEngine.SystemDf(pdcsContext, entities.SystemDfOptions{})
+func updateDiskUsage(ctx context.Context, instance PodmanInstance) {
+	diskUsageRep := &instance.cache.disk
+	report, err := instance.ContainerEngine.SystemDf(ctx, entities.SystemDfOptions{})
 
 	diskUsageRep.repLock.Lock()
 	defer diskUsageRep.repLock.Unlock()
@@ -102,27 +100,4 @@ func imageReclaimable(images []*entities.SystemDfImageReport, imagesSize int64) 
 	}
 
 	return imagesSize - imagesUsed
-}
-
-// StartDiskUsageTicker starts disk usage cache refresh routine.
-func StartDiskUsageTicker(logger *slog.Logger, instances []PodmanInstance, duration time.Duration) {
-	logger.Info("starting disk usage cache ticker", "duration", duration)
-	logger.Info("update disk usage cache")
-
-	for _, instance := range instances {
-		updateDiskUsage(instance)
-	}
-
-	ticker := time.NewTicker(duration)
-
-	go func() {
-		for {
-			<-ticker.C
-			logger.Info("update disk usage cache")
-
-			for _, instance := range instances {
-				updateDiskUsage(instance)
-			}
-		}
-	}()
 }

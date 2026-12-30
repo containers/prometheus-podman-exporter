@@ -99,14 +99,27 @@ The exporter collects metrics from all configured instances and adds a `podman_i
 
 For example:
 
-```text
+```shell
 podman_container_info{podman_instance="local",name="web"} 1
 podman_container_info{podman_instance="worker",name="database"} 1
+# HELP podman_scrape_collector_instance_success Whether a collector succeeded for a named Podman instance.
+# TYPE podman_scrape_collector_instance_success gauge
+podman_scrape_collector_instance_success{collector="container",podman_instance="local"} 1
+podman_scrape_collector_instance_success{collector="container",podman_instance="worker"} 1
 ```
 
 When `--podman.sockets` is configured, the exporter monitors only the specified socket instances. It does not additionally collect metrics from the local libpod instance.
 
 Make sure the exporter process has permission to access all configured Podman sockets.
+
+If a collector fails on one socket during a scrape, it continues collecting from
+the other sockets. Check `podman_scrape_collector_instance_success{collector="container",podman_instance="worker"}`
+for the result on a specific socket (1 for success, 0 for failure).
+The aggregate `podman_scrape_collector_success` is 0 if any instance fails.
+All configured sockets still need to be reachable at startup.
+
+On SIGINT or SIGTERM, the exporter allows up to 10 seconds for active HTTP
+requests to finish before closing connections and stopping cache workers.
 
 ## Collectors
 The table below list all existing collector and their description.

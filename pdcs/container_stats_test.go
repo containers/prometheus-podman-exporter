@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"testing"
+	"time"
 
 	"go.podman.io/podman/v6/pkg/domain/entities"
 )
@@ -38,7 +39,7 @@ func TestContainerStatsReports(t *testing.T) {
 			}
 			close(reports)
 
-			stats, err := ContainersStats(PodmanInstance{ContainerEngine: statsTestEngine{reports: reports}})
+			stats, err := ContainersStats(PodmanInstance{statsTimeout: time.Second, ContainerEngine: statsTestEngine{reports: reports}})
 			if !errors.Is(err, tc.wantErr) || len(stats) != 0 {
 				t.Fatalf("got %v, %v; want no stats and error %v", stats, err, tc.wantErr)
 			}
@@ -47,9 +48,6 @@ func TestContainerStatsReports(t *testing.T) {
 }
 
 func TestContainerStatsDeadline(t *testing.T) {
-	previous := containerStatsTimeout
-	t.Cleanup(func() { containerStatsTimeout = previous })
-	containerStatsTimeout = 0
 	_, err := ContainersStats(PodmanInstance{ContainerEngine: statsTestEngine{}})
 	if !errors.Is(err, ErrDeadline) {
 		t.Fatalf("got %v, want ErrDeadline", err)

@@ -24,7 +24,7 @@ var _ = Describe("Pdcs/Container", func() {
 			{ID: cntID, Size: &psdefine.ContainerSize{RwSize: 10, RootFsSize: 20}},
 		}, nil)
 
-		rwSize, rootFsSize, ok := pdcs.CachedContainerSize(instance.Name, cntID)
+		rwSize, rootFsSize, ok := pdcs.CachedContainerSize(instance, cntID)
 		Expect(ok).To(BeTrue())
 		Expect(rwSize).To(Equal(int64(10)))
 		Expect(rootFsSize).To(Equal(int64(20)))
@@ -32,7 +32,7 @@ var _ = Describe("Pdcs/Container", func() {
 		// a failed refresh (e.g. "database is locked") keeps the cached sizes.
 		pdcs.StoreContainerSize(logger, instance, nil, errors.New("database is locked"))
 
-		rwSize, rootFsSize, ok = pdcs.CachedContainerSize(instance.Name, cntID)
+		rwSize, rootFsSize, ok = pdcs.CachedContainerSize(instance, cntID)
 		Expect(ok).To(BeTrue())
 		Expect(rwSize).To(Equal(int64(10)))
 		Expect(rootFsSize).To(Equal(int64(20)))
@@ -42,7 +42,7 @@ var _ = Describe("Pdcs/Container", func() {
 			{ID: cntID, Size: &psdefine.ContainerSize{RwSize: 30, RootFsSize: 40}},
 		}, nil)
 
-		rwSize, rootFsSize, ok = pdcs.CachedContainerSize(instance.Name, cntID)
+		rwSize, rootFsSize, ok = pdcs.CachedContainerSize(instance, cntID)
 		Expect(ok).To(BeTrue())
 		Expect(rwSize).To(Equal(int64(30)))
 		Expect(rootFsSize).To(Equal(int64(40)))

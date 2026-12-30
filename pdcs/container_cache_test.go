@@ -22,16 +22,8 @@ func (sizeTestEngine) ContainerList(context.Context, entities.ContainerListOptio
 	}, nil
 }
 
-func setupSizeCache(t *testing.T) {
-	t.Helper()
-	previous := cntSizeCache.byInstance
-	t.Cleanup(func() { cntSizeCache.byInstance = previous })
-	cntSizeCache.byInstance = make(map[string]map[string]containerSize)
-}
-
 func TestConcurrentContainerSizeRefresh(t *testing.T) {
-	setupSizeCache(t)
-	instance := PodmanInstance{Name: "test", ContainerEngine: sizeTestEngine{}}
+	instance := PodmanInstance{cache: &instanceCache{}, Name: "test", ContainerEngine: sizeTestEngine{}}
 	refresh := func(size int64) {
 		sizes := &psdefine.ContainerSize{RwSize: size, RootFsSize: size * 2}
 		storeContainerSize(slog.Default(), instance, []entities.ListContainer{
@@ -60,10 +52,9 @@ func TestConcurrentContainerSizeRefresh(t *testing.T) {
 }
 
 func TestContainerSizeRefreshEvictsDeletedContainers(t *testing.T) {
-	setupSizeCache(t)
 	logger := slog.Default()
-	local := PodmanInstance{}
-	remote := PodmanInstance{Name: "remote"}
+	local := PodmanInstance{cache: &instanceCache{}}
+	remote := PodmanInstance{cache: &instanceCache{}, Name: "remote"}
 	reports := []entities.ListContainer{
 		{ID: "aaaaaaaaaaaa", Size: &psdefine.ContainerSize{RwSize: 10}},
 		{ID: "bbbbbbbbbbbb", Size: &psdefine.ContainerSize{RwSize: 20}},
@@ -72,19 +63,19 @@ func TestContainerSizeRefreshEvictsDeletedContainers(t *testing.T) {
 	storeContainerSize(logger, remote, reports, nil)
 	storeContainerSize(logger, local, reports[1:], nil)
 
-	if _, _, ok := CachedContainerSize(local.Name, reports[0].ID); ok {
+	if _, _, ok := CachedContainerSize(local, reports[0].ID); ok {
 		t.Fatal("deleted container still cached")
 	}
-	if size, _, ok := CachedContainerSize(local.Name, reports[1].ID); !ok || size != 20 {
+	if size, _, ok := CachedContainerSize(local, reports[1].ID); !ok || size != 20 {
 		t.Fatal("remaining container size lost")
 	}
 	storeContainerSize(logger, local, nil, nil)
-	if _, _, ok := CachedContainerSize(local.Name, reports[1].ID); ok {
+	if _, _, ok := CachedContainerSize(local, reports[1].ID); ok {
 		t.Fatal("empty listing did not clear local sizes")
 	}
 	storeContainerSize(logger, remote, nil, errors.New("listing failed"))
 	for _, report := range reports {
-		if size, _, ok := CachedContainerSize(remote.Name, report.ID); !ok || size != report.Size.RwSize {
+		if size, _, ok := CachedContainerSize(remote, report.ID); !ok || size != report.Size.RwSize {
 			t.Fatalf("lost remote size for %s", report.ID)
 		}
 	}

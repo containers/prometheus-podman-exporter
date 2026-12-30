@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"sync"
-	"time"
 
 	"go.podman.io/podman/v6/libpod/define"
 	"go.podman.io/podman/v6/pkg/domain/entities"
@@ -14,11 +13,6 @@ import (
 
 const (
 	nano float64 = 1e+9
-)
-
-var (
-	cntSizeCache          containerSizeCache
-	containerStatsTimeout = time.Second
 )
 
 // Container implements container's basic information and its state.
@@ -63,8 +57,8 @@ type ContainerStat struct {
 }
 
 type containerSizeCache struct {
-	cacheLock  sync.Mutex
-	byInstance map[string]map[string]containerSize // Each instance snapshot is immutable once published.
+	cacheLock sync.Mutex
+	snapshot  map[string]containerSize
 }
 
 type containerSize struct {
@@ -72,21 +66,29 @@ type containerSize struct {
 	rootFsSize int64
 }
 
+func (c *containerSizeCache) load() map[string]containerSize {
+	c.cacheLock.Lock()
+	defer c.cacheLock.Unlock()
+
+	return c.snapshot
+}
+
 // Containers returns list of containers (Container).
 func Containers(instance PodmanInstance) ([]Container, error) {
 	containers := make([]Container, 0)
 
 	reports, err := instance.ContainerEngine.ContainerList(
-		pdcsContext,
+		context.Background(),
 		entities.ContainerListOptions{All: true, Pod: true},
 	)
 	if err != nil {
 		return nil, err
 	}
 
-	cntSizeCache.cacheLock.Lock()
-	sizes := cntSizeCache.byInstance[instance.Name]
-	cntSizeCache.cacheLock.Unlock()
+	var sizes map[string]containerSize
+	if instance.cache != nil {
+		sizes = instance.cache.sizes.load()
+	}
 
 	for _, rep := range reports {
 		cntID := getID(rep.ID)
@@ -130,7 +132,7 @@ func Containers(instance PodmanInstance) ([]Container, error) {
 func ContainersStats(instance PodmanInstance) ([]ContainerStat, error) {
 	stat := make([]ContainerStat, 0)
 
-	ctx, cancel := context.WithTimeout(pdcsContext, containerStatsTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), instance.statsTimeout)
 
 	defer cancel()
 
@@ -210,39 +212,9 @@ func ContainersStats(instance PodmanInstance) ([]ContainerStat, error) {
 	return stat, nil
 }
 
-// StartCacheSizeTicker starts container cache refresh routine.
-func StartCacheSizeTicker(logger *slog.Logger, instances []PodmanInstance, duration time.Duration) {
-	logger.Info("starting container size cache ticker", "duration", duration)
-	logger.Info("update container size cache")
-
-	for _, instance := range instances {
-		updateContainerSize(logger, instance)
-	}
-
-	ticker := time.NewTicker(duration)
-
-	go func() {
-		for {
-			<-ticker.C
-			logger.Info("update container size cache")
-
-			for _, instance := range instances {
-				updateContainerSize(logger, instance)
-			}
-		}
-	}()
-}
-
-// SetContainerStatsTimeout configures how long container statistics collection may take.
-func SetContainerStatsTimeout(logger *slog.Logger, timeout time.Duration) {
-	logger.Info("container stat timeout", "duration", timeout)
-
-	containerStatsTimeout = timeout
-}
-
-func updateContainerSize(logger *slog.Logger, instance PodmanInstance) {
+func updateContainerSize(ctx context.Context, logger *slog.Logger, instance PodmanInstance) {
 	reports, err := instance.ContainerEngine.ContainerList(
-		pdcsContext,
+		ctx,
 		entities.ContainerListOptions{All: true, Pod: false, Size: true},
 	)
 
@@ -273,7 +245,8 @@ func storeContainerSize(logger *slog.Logger, instance PodmanInstance, reports []
 		next[getID(cnt.ID)] = cntSz
 	}
 
-	cntSizeCache.cacheLock.Lock()
-	cntSizeCache.byInstance[instance.Name] = next
-	cntSizeCache.cacheLock.Unlock()
+	cache := &instance.cache.sizes
+	cache.cacheLock.Lock()
+	cache.snapshot = next
+	cache.cacheLock.Unlock()
 }

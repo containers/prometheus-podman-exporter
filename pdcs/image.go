@@ -1,14 +1,13 @@
 package pdcs
 
 import (
+	"context"
 	"fmt"
 	"sync"
 
 	"go.podman.io/image/v5/docker/reference"
 	"go.podman.io/podman/v6/pkg/domain/entities"
 )
-
-var imageReps map[string]*ImageReport
 
 type ImageReport struct {
 	images    []Image
@@ -30,7 +29,7 @@ type Image struct {
 
 // Images returns list of images (Image).
 func Images(instance PodmanInstance) ([]Image, error) {
-	imageRep := imageReps[instance.Name]
+	imageRep := &instance.cache.images
 	imageRep.repLock.Lock()
 	defer imageRep.repLock.Unlock()
 
@@ -43,11 +42,11 @@ func Images(instance PodmanInstance) ([]Image, error) {
 	return images, nil
 }
 
-func updateImages(instance PodmanInstance) {
+func updateImages(ctx context.Context, instance PodmanInstance) {
 	images := make([]Image, 0)
-	reports, err := instance.ImageEngine.List(pdcsContext, entities.ImageListOptions{All: true})
+	reports, err := instance.ImageEngine.List(ctx, entities.ImageListOptions{All: true})
 
-	imageRep := imageReps[instance.Name]
+	imageRep := &instance.cache.images
 	imageRep.repLock.Lock()
 	defer imageRep.repLock.Unlock()
 
