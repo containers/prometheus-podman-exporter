@@ -3,6 +3,7 @@ package pdcs
 import (
 	"context"
 	"strings"
+	"time"
 
 	"go.podman.io/common/libnetwork/types"
 	"go.podman.io/podman/v6/pkg/domain/entities"
@@ -25,7 +26,10 @@ type listPrintReports struct {
 func Networks(instance PodmanInstance) ([]Network, error) {
 	networks := make([]Network, 0)
 
+	start := time.Now()
 	reports, err := instance.ContainerEngine.NetworkList(context.Background(), entities.NetworkListOptions{})
+	instance.health.request("network_list", start, err)
+
 	if err != nil {
 		return networks, err
 	}

@@ -2,6 +2,7 @@ package pdcs
 
 import (
 	"context"
+	"time"
 
 	"go.podman.io/podman/v6/pkg/domain/entities"
 )
@@ -21,7 +22,10 @@ type Pod struct {
 func Pods(instance PodmanInstance) ([]Pod, error) {
 	pods := make([]Pod, 0)
 
+	start := time.Now()
 	reports, err := instance.ContainerEngine.PodPs(context.Background(), entities.PodPSOptions{})
+	instance.health.request("pod_ps", start, err)
+
 	if err != nil {
 		return pods, err
 	}

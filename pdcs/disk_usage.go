@@ -2,6 +2,7 @@ package pdcs
 
 import (
 	"context"
+	"time"
 
 	"sync"
 
@@ -41,7 +42,9 @@ func DiskUsageSummary(instance PodmanInstance) (DiskUsage, error) {
 
 func updateDiskUsage(ctx context.Context, instance PodmanInstance) {
 	diskUsageRep := &instance.cache.disk
+	start := time.Now()
 	report, err := instance.ContainerEngine.SystemDf(ctx, entities.SystemDfOptions{})
+	instance.health.request("system_df", start, err)
 
 	diskUsageRep.repLock.Lock()
 	defer diskUsageRep.repLock.Unlock()
@@ -50,11 +53,15 @@ func updateDiskUsage(ctx context.Context, instance PodmanInstance) {
 		diskUsageRep.updateErr = err
 		diskUsageRep.diskUsage = DiskUsage{}
 
+		instance.health.refresh(diskCacheName, 0, err)
+
 		return
 	}
 
 	diskUsageRep.updateErr = nil
 	diskUsageRep.diskUsage = summarizeDiskUsage(report)
+
+	instance.health.refresh(diskCacheName, 1, nil)
 }
 
 // summarizeDiskUsage calculates the summary in the same way as the podman system df command.

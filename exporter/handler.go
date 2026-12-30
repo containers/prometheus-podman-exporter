@@ -71,6 +71,11 @@ func newHandler(
 	logger *slog.Logger,
 	instances []pdcs.PodmanInstance,
 ) http.Handler {
+	reg := prometheus.NewRegistry()
+	if !disableExporterMetrics {
+		pdcs.RegisterHealthMetrics(reg, instances)
+	}
+
 	podman, err := collector.NewPodmanCollector(logger, instances)
 	if err != nil {
 		panic(fmt.Sprintf("Couldn't create collector: %s", err))
@@ -81,7 +86,7 @@ func newHandler(
 	}
 
 	h := &handler{
-		exporterMetricsRegistry: prometheus.NewRegistry(),
+		exporterMetricsRegistry: reg,
 		logger:                  logger,
 		podman:                  *podman,
 	}
@@ -135,7 +140,7 @@ func (h *handler) innerHandler(filters ...string) (http.Handler, error) {
 	}
 
 	handler := promhttp.HandlerFor(
-		prometheus.Gatherers{h.exporterMetricsRegistry, r},
+		prometheus.Gatherers{r, h.exporterMetricsRegistry},
 		promhttp.HandlerOpts{
 			ErrorLog:      slog.NewLogLogger(h.logger.Handler(), slog.LevelError),
 			ErrorHandling: promhttp.ContinueOnError,

@@ -2,6 +2,7 @@ package pdcs
 
 import (
 	"context"
+	"time"
 
 	"go.podman.io/podman/v6/pkg/domain/entities"
 )
@@ -18,7 +19,10 @@ type Volume struct {
 func Volumes(instance PodmanInstance) ([]Volume, error) {
 	volumes := make([]Volume, 0)
 
+	start := time.Now()
 	reports, err := instance.ContainerEngine.VolumeList(context.Background(), entities.VolumeListOptions{})
+	instance.health.request("volume_list", start, err)
+
 	if err != nil {
 		return nil, err
 	}
