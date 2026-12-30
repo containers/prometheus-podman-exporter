@@ -155,6 +155,7 @@ func ContainersStats(instance PodmanInstance) ([]ContainerStat, error) {
 	}
 
 	var statReport []define.ContainerStats
+
 	select {
 	case <-ctx.Done():
 		return nil, ErrDeadline
@@ -275,6 +276,7 @@ func storeContainerSize(logger *slog.Logger, instance PodmanInstance, reports []
 
 	// Scrapes may still be reading the previous snapshot without the lock.
 	next := maps.Clone(cntSizeCache.cache)
+
 	for _, cnt := range reports {
 		cacheID := getCacheID(instance.Name, cnt.ID)
 
@@ -287,5 +289,6 @@ func storeContainerSize(logger *slog.Logger, instance PodmanInstance, reports []
 
 		next[cacheID] = cntSz
 	}
+
 	cntSizeCache.cache = next
 }

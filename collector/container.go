@@ -121,7 +121,9 @@ func NewContainerStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInst
 }
 
 // Update reads and exposes container stats.
-func (c containerCollector) Update(ch chan<- prometheus.Metric) error {
+func (c *containerCollector) Update(ch chan<- prometheus.Metric) error {
+	scrape := *c
+
 	for _, instance := range c.instances {
 		reports, err := pdcs.Containers(instance)
 		if err != nil {
@@ -134,7 +136,7 @@ func (c containerCollector) Update(ch chan<- prometheus.Metric) error {
 		}
 
 		for _, rep := range reports {
-			c.collectContainer(ch, instance.Name, rep, getContainerStat(rep.ID, statReports))
+			scrape.collectContainer(ch, instance.Name, rep, getContainerStat(rep.ID, statReports))
 		}
 	}
 
@@ -149,6 +151,7 @@ func (c *containerCollector) collectContainer(
 ) {
 	info := c.getContainerDescLabel(rep, instance)
 	metrics := info
+
 	if !enhanceAllMetrics {
 		metrics = metricLabels{
 			labels:      []string{labelID, labelPodID, labelPodName},

@@ -37,7 +37,9 @@ func NewImageStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInstance
 }
 
 // Update reads and exposes images stats.
-func (c imageCollector) Update(ch chan<- prometheus.Metric) error {
+func (c *imageCollector) Update(ch chan<- prometheus.Metric) error {
+	scrape := *c
+
 	for _, instance := range c.instances {
 		reports, err := pdcs.Images(instance)
 		if err != nil {
@@ -45,7 +47,7 @@ func (c imageCollector) Update(ch chan<- prometheus.Metric) error {
 		}
 
 		for _, rep := range reports {
-			c.collectImage(ch, instance.Name, rep)
+			scrape.collectImage(ch, instance.Name, rep)
 		}
 	}
 
@@ -55,6 +57,7 @@ func (c imageCollector) Update(ch chan<- prometheus.Metric) error {
 func (c *imageCollector) collectImage(ch chan<- prometheus.Metric, instance string, rep pdcs.Image) {
 	info := c.getImageDescLabels(rep, instance)
 	metrics := info
+
 	if !enhanceAllMetrics {
 		metrics = metricLabels{
 			labels:      imageDefaultLabels,

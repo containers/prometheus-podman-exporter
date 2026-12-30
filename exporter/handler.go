@@ -1,6 +1,7 @@
 package exporter
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -14,6 +15,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/collectors/version"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
+
+var errUnknownCollector = errors.New("unknown or disabled collector")
 
 // handler wraps an unfiltered http.Handler but uses a filtered handler,
 // created on the fly, if filtering is requested. Create instances with
@@ -36,6 +39,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			defer func() { <-h.inFlight }()
 		default:
 			http.Error(w, "Limit of concurrent requests reached, try again later.", http.StatusServiceUnavailable)
+
 			return
 		}
 	}
@@ -54,6 +58,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.logger.Warn("couldn't create filtered metrics handler:", "err", err)
 		http.Error(w, err.Error(), http.StatusBadRequest)
+
 		return
 	}
 
@@ -114,8 +119,9 @@ func (h *handler) innerHandler(filters ...string) (http.Handler, error) {
 		for _, name := range filters {
 			c, ok := h.podman.Collectors[name]
 			if !ok {
-				return nil, fmt.Errorf("unknown or disabled collector %q", name)
+				return nil, fmt.Errorf("%w %q", errUnknownCollector, name)
 			}
+
 			podc.Collectors[name] = c
 		}
 	}
@@ -123,7 +129,8 @@ func (h *handler) innerHandler(filters ...string) (http.Handler, error) {
 	r := prometheus.NewRegistry()
 	r.MustRegister(version.NewCollector("prometheus_podman_exporter"))
 
-	if err := r.Register(podc); err != nil {
+	err := r.Register(podc)
+	if err != nil {
 		return nil, fmt.Errorf("couldn't register podman collector: %w", err)
 	}
 

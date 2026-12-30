@@ -77,6 +77,7 @@ func (m metricLabels) withInstance(instance string) metricLabels {
 		m.labels = append(m.labels, labelInstance)
 		m.labelsValue = append(m.labelsValue, instance)
 	}
+
 	return m
 }
 
@@ -86,12 +87,15 @@ func (m metricLabels) withExtraLabels(extra map[string]string, instance string) 
 		if slicesContains(base, label) || (!storeLabels && !whitelistContains(label)) {
 			continue
 		}
+
 		name := sanitizeLabelName(label)
 		if instance != "" && name == labelInstance {
 			continue
 		}
+
 		m.labels = append(m.labels, name)
 		m.labelsValue = append(m.labelsValue, value)
 	}
+
 	return m.withInstance(instance)
 }
