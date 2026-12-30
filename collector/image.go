@@ -15,11 +15,6 @@ type imageCollector struct {
 	instances []pdcs.PodmanInstance
 }
 
-type imageDescLabels struct {
-	labels      []string
-	labelsValue []string
-}
-
 func init() {
 	registerCollector("image", defaultDisabled, NewImageStatsCollector)
 }
@@ -43,8 +38,6 @@ func NewImageStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInstance
 
 // Update reads and exposes images stats.
 func (c imageCollector) Update(ch chan<- prometheus.Metric) error {
-	imgLabels := imageDefaultLabels
-
 	for _, instance := range c.instances {
 		reports, err := pdcs.Images(instance)
 		if err != nil {
@@ -52,94 +45,55 @@ func (c imageCollector) Update(ch chan<- prometheus.Metric) error {
 		}
 
 		for _, rep := range reports {
-			imageLabelsInfo := c.getImageDescLabels(rep, instance.Name)
-
-			if enhanceAllMetrics {
-				imgLabels = imageLabelsInfo.labels
-			}
-
-			infoDesc := prometheus.NewDesc(
-				prometheus.BuildFQName(namespace, "image", "info"),
-				"Image information.",
-				imageLabelsInfo.labels, nil,
-			)
-
-			sizeDesc := prometheus.NewDesc(
-				prometheus.BuildFQName(namespace, "image", "size"),
-				"Image size.",
-				imgLabels, nil,
-			)
-
-			createdDesc := prometheus.NewDesc(
-				prometheus.BuildFQName(namespace, "image", "created_seconds"),
-				"Image creation time in unixtime.",
-				imgLabels, nil,
-			)
-
-			c.info.desc = infoDesc
-			c.created.desc = createdDesc
-			c.size.desc = sizeDesc
-
-			ch <- c.info.mustNewConstMetric(1, imageLabelsInfo.labelsValue...)
-
-			if enhanceAllMetrics {
-				ch <- c.size.mustNewConstMetric(float64(rep.Size), imageLabelsInfo.labelsValue...)
-
-				ch <- c.created.mustNewConstMetric(float64(rep.Created), imageLabelsInfo.labelsValue...)
-
-				continue
-			}
-
-			ch <- c.size.mustNewConstMetric(float64(rep.Size), rep.ID, rep.Repository, rep.Tag)
-
-			ch <- c.created.mustNewConstMetric(float64(rep.Created), rep.ID, rep.Repository, rep.Tag)
+			c.collectImage(ch, instance.Name, rep)
 		}
 	}
 
 	return nil
 }
 
-func (c *imageCollector) getImageDescLabels(rep pdcs.Image, instance string) *imageDescLabels {
+func (c *imageCollector) collectImage(ch chan<- prometheus.Metric, instance string, rep pdcs.Image) {
+	info := c.getImageDescLabels(rep, instance)
+	metrics := info
+	if !enhanceAllMetrics {
+		metrics = metricLabels{
+			labels:      imageDefaultLabels,
+			labelsValue: []string{rep.ID, rep.Repository, rep.Tag},
+		}.withInstance(instance)
+	}
+
+	infoDesc := prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "image", "info"),
+		"Image information.",
+		info.labels, nil,
+	)
+
+	sizeDesc := prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "image", "size"),
+		"Image size.",
+		metrics.labels, nil,
+	)
+
+	createdDesc := prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "image", "created_seconds"),
+		"Image creation time in unixtime.",
+		metrics.labels, nil,
+	)
+
+	c.info.desc = infoDesc
+	c.created.desc = createdDesc
+	c.size.desc = sizeDesc
+
+	ch <- c.info.mustNewConstMetric(1, info.labelsValue...)
+
+	ch <- c.size.mustNewConstMetric(float64(rep.Size), metrics.labelsValue...)
+
+	ch <- c.created.mustNewConstMetric(float64(rep.Created), metrics.labelsValue...)
+}
+
+func (c *imageCollector) getImageDescLabels(rep pdcs.Image, instance string) metricLabels {
 	imageLabels := imageDescDefaultLabels
 	imageLabelsValue := []string{rep.ID, rep.ParentID, rep.Repository, rep.Tag, rep.Digest}
 
-	extraLabels, extraValues := c.getExtraLabelsAndValues(imageLabels, rep)
-
-	imageLabels = append(imageLabels, extraLabels...)
-	imageLabelsValue = append(imageLabelsValue, extraValues...)
-
-	// have instance label
-	if len(instance) != 0 {
-		imageLabels = append(imageLabels, labelInstance)
-		imageLabelsValue = append(imageLabelsValue, instance)
-	}
-
-	imgDescLabels := imageDescLabels{
-		labels:      imageLabels,
-		labelsValue: imageLabelsValue,
-	}
-
-	return &imgDescLabels
-}
-
-func (c *imageCollector) getExtraLabelsAndValues(collectorLabels []string, rep pdcs.Image) ([]string, []string) {
-	extraLabels := make([]string, 0)
-	extraValues := make([]string, 0)
-
-	for label, value := range rep.Labels {
-		if slicesContains(collectorLabels, label) {
-			continue
-		}
-
-		validLabel := sanitizeLabelName(label)
-		if storeLabels {
-			extraLabels = append(extraLabels, validLabel)
-			extraValues = append(extraValues, value)
-		} else if whitelistContains(label) {
-			extraLabels = append(extraLabels, validLabel)
-			extraValues = append(extraValues, value)
-		}
-	}
-
-	return extraLabels, extraValues
+	return metricLabels{labels: imageLabels, labelsValue: imageLabelsValue}.withExtraLabels(rep.Labels, instance)
 }

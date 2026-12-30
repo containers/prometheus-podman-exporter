@@ -66,3 +66,32 @@ func slicesContains(list []string, value string) bool {
 
 	return slices.Contains(list, val)
 }
+
+type metricLabels struct {
+	labels      []string
+	labelsValue []string
+}
+
+func (m metricLabels) withInstance(instance string) metricLabels {
+	if instance != "" {
+		m.labels = append(m.labels, labelInstance)
+		m.labelsValue = append(m.labelsValue, instance)
+	}
+	return m
+}
+
+func (m metricLabels) withExtraLabels(extra map[string]string, instance string) metricLabels {
+	base := m.labels
+	for label, value := range extra {
+		if slicesContains(base, label) || (!storeLabels && !whitelistContains(label)) {
+			continue
+		}
+		name := sanitizeLabelName(label)
+		if instance != "" && name == labelInstance {
+			continue
+		}
+		m.labels = append(m.labels, name)
+		m.labelsValue = append(m.labelsValue, value)
+	}
+	return m.withInstance(instance)
+}
