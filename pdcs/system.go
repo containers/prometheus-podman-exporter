@@ -3,6 +3,7 @@ package pdcs
 import (
 	"context"
 	"strings"
+	"time"
 
 	"go.podman.io/podman/v6/libpod/define"
 )
@@ -23,7 +24,10 @@ type reportInfo struct {
 func SystemInfo(instance PodmanInstance) (System, error) {
 	var sysinfo System
 
+	start := time.Now()
 	report, err := instance.ContainerEngine.Info(context.Background())
+	instance.health.request("info", start, err)
+
 	if err != nil {
 		return sysinfo, err
 	}

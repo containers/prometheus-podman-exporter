@@ -18,6 +18,7 @@ type PodmanInstance struct {
 	Name            string
 	ContainerEngine entities.ContainerEngine
 	ImageEngine     entities.ImageEngine
+	health          *healthMetrics
 	cache           *instanceCache
 	statsTimeout    time.Duration
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"go.podman.io/image/v5/docker/reference"
 	"go.podman.io/podman/v6/pkg/domain/entities"
@@ -44,7 +45,9 @@ func Images(instance PodmanInstance) ([]Image, error) {
 
 func updateImages(ctx context.Context, instance PodmanInstance) {
 	images := make([]Image, 0)
+	start := time.Now()
 	reports, err := instance.ImageEngine.List(ctx, entities.ImageListOptions{All: true})
+	instance.health.request("image_list", start, err)
 
 	imageRep := &instance.cache.images
 	imageRep.repLock.Lock()
@@ -53,6 +56,8 @@ func updateImages(ctx context.Context, instance PodmanInstance) {
 	if err != nil {
 		imageRep.updateErr = err
 		imageRep.images = nil
+
+		instance.health.refresh(imageCacheName, 0, err)
 
 		return
 	}
@@ -90,6 +95,7 @@ func updateImages(ctx context.Context, instance PodmanInstance) {
 	}
 
 	imageRep.images = dedupImages(images)
+	instance.health.refresh(imageCacheName, len(imageRep.images), nil)
 }
 
 // dedupImages drops entries that carry an identical label set. A digest-pinned

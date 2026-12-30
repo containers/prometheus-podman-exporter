@@ -85,7 +85,8 @@ func init() {
 		"Path under which to expose metrics.")
 
 	rootCmd.Flags().BoolP("web.disable-exporter-metrics", "e", false,
-		"Exclude metrics about the exporter itself (promhttp_*, process_*, go_*).")
+		"Exclude exporter metrics (promhttp_*, process_*, go_*, "+
+			"podman_instance_up, podman_cache_*, podman_api_*).")
 
 	rootCmd.Flags().IntP("web.max-requests", "m", maxRequest,
 		"Maximum number of parallel scrape requests. Use 0 to disable")

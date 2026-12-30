@@ -55,7 +55,7 @@ Flags:
       --podman.sockets stringToString                Use podman socket instead of libpod library (default [])
       --version                                      Print version and exit.
       --web.config.file string                       [EXPERIMENTAL] Path to configuration file that can enable TLS or authentication.
-  -e, --web.disable-exporter-metrics                 Exclude metrics about the exporter itself (promhttp_*, process_*, go_*).
+  -e, --web.disable-exporter-metrics                 Exclude exporter metrics (promhttp_*, process_*, go_*, podman_instance_up, podman_cache_*, podman_api_*).
   -l, --web.listen-address stringArray               Addresses on which to expose metrics and web interface. (default [:9882])
   -m, --web.max-requests int                         Maximum number of parallel scrape requests. Use 0 to disable (default 40)
   -p, --web.telemetry-path string                    Path under which to expose metrics. (default "/metrics")
@@ -120,6 +120,64 @@ All configured sockets still need to be reachable at startup.
 
 On SIGINT or SIGTERM, the exporter allows up to 10 seconds for active HTTP
 requests to finish before closing connections and stopping cache workers.
+
+## Exporter health metrics
+
+These metrics are enabled by default. Each named socket has a `podman_instance`
+label. Local libpod metrics omit this label. Use `--web.disable-exporter-metrics`
+to hide the six metrics below along with the Go, process, and HTTP metrics.
+
+| Metric | Type | Meaning |
+| --- | --- | --- |
+| `podman_instance_up` | Gauge | 1 if the last completed Podman request succeeded, 0 if it failed or no request has completed. |
+| `podman_cache_last_refresh_timestamp_seconds` | Gauge | Unix timestamp of the last successful refresh per cache, or 0 before the first success. |
+| `podman_cache_refresh_errors_total` | Counter | Failed refreshes per cache. |
+| `podman_cache_entries` | Gauge | Current entries per cache. |
+| `podman_api_request_duration_seconds` | Histogram | Time spent per Podman operation, including failed calls and the wait for container statistics. |
+| `podman_api_request_errors_total` | Counter | Failed requests per operation, including timeouts and errors returned in statistics reports. |
+
+The exporter uses existing requests to measure availability. A scrape that reads
+only cached data can show an earlier result. A successful operation can also
+follow a failed one in the same scrape. Check the per-collector success metrics
+and request error counters when diagnosing partial failures.
+
+The `cache` label identifies `container_size`, `image`, or `disk_usage`. A failed
+refresh keeps the previous container sizes but clears the image or disk usage
+cache. Disk usage stores one summary. The image cache counts deduplicated image
+records and refreshes on image events, so its timestamp can remain unchanged
+while images are idle.
+
+The `operation` label identifies `container_list`, `container_list_size`,
+`container_stats`, `image_list`, `system_df`, `network_list`, `pod_ps`,
+`volume_list`, or `info`. Long-lived event streams are excluded. Cache and
+operation series appear after their first attempt and remain visible on
+filtered scrapes. Counters reset when the exporter restarts.
+
+### Example scrape output
+
+Selected samples from a named socket, with histogram buckets omitted for brevity.
+
+```text
+# HELP podman_instance_up Whether the most recent completed Podman API request succeeded.
+# TYPE podman_instance_up gauge
+podman_instance_up{podman_instance="worker"} 1
+# HELP podman_cache_last_refresh_timestamp_seconds Unix timestamp of the last successful cache refresh, or zero before the first success.
+# TYPE podman_cache_last_refresh_timestamp_seconds gauge
+podman_cache_last_refresh_timestamp_seconds{cache="container_size",podman_instance="worker"} 1798611800
+# HELP podman_cache_refresh_errors_total Number of failed cache refreshes.
+# TYPE podman_cache_refresh_errors_total counter
+podman_cache_refresh_errors_total{cache="container_size",podman_instance="worker"} 0
+# HELP podman_cache_entries Number of entries currently stored in the cache.
+# TYPE podman_cache_entries gauge
+podman_cache_entries{cache="container_size",podman_instance="worker"} 4
+# HELP podman_api_request_duration_seconds Duration of completed Podman API requests in seconds.
+# TYPE podman_api_request_duration_seconds histogram
+podman_api_request_duration_seconds_sum{operation="container_stats",podman_instance="worker"} 0.25
+podman_api_request_duration_seconds_count{operation="container_stats",podman_instance="worker"} 5
+# HELP podman_api_request_errors_total Number of failed Podman API requests.
+# TYPE podman_api_request_errors_total counter
+podman_api_request_errors_total{operation="container_stats",podman_instance="worker"} 0
+```
 
 ## Collectors
 The table below list all existing collector and their description.

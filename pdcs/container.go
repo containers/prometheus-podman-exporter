@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"time"
 
 	"go.podman.io/podman/v6/libpod/define"
 	"go.podman.io/podman/v6/pkg/domain/entities"
@@ -77,10 +78,13 @@ func (c *containerSizeCache) load() map[string]containerSize {
 func Containers(instance PodmanInstance) ([]Container, error) {
 	containers := make([]Container, 0)
 
+	start := time.Now()
 	reports, err := instance.ContainerEngine.ContainerList(
 		context.Background(),
 		entities.ContainerListOptions{All: true, Pod: true},
 	)
+	instance.health.request("container_list", start, err)
+
 	if err != nil {
 		return nil, err
 	}
@@ -130,40 +134,15 @@ func Containers(instance PodmanInstance) ([]Container, error) {
 
 // ContainersStats returns list of containers stats (ContainerStat).
 func ContainersStats(instance PodmanInstance) ([]ContainerStat, error) {
-	stat := make([]ContainerStat, 0)
+	start := time.Now()
+	statReport, err := readContainerStats(instance)
+	instance.health.request("container_stats", start, err)
 
-	ctx, cancel := context.WithTimeout(context.Background(), instance.statsTimeout)
-
-	defer cancel()
-
-	reports, err := instance.ContainerEngine.ContainerStats(
-		ctx,
-		[]string{},
-		entities.ContainerStatsOptions{Stream: false, Interval: 1})
 	if err != nil {
-		return stat, err
+		return nil, err
 	}
 
-	var statReport []define.ContainerStats
-
-	select {
-	case <-ctx.Done():
-		return nil, ErrDeadline
-	case report, ok := <-reports:
-		if !ok {
-			if ctx.Err() != nil {
-				return nil, ErrDeadline
-			}
-
-			return nil, fmt.Errorf("container stats channel closed before first report: %w", io.ErrUnexpectedEOF)
-		}
-
-		if report.Error != nil {
-			return nil, fmt.Errorf("reading container stats: %w", report.Error)
-		}
-
-		statReport = report.Stats
-	}
+	stat := make([]ContainerStat, 0, len(statReport))
 
 	for _, rep := range statReport {
 		var (
@@ -212,12 +191,47 @@ func ContainersStats(instance PodmanInstance) ([]ContainerStat, error) {
 	return stat, nil
 }
 
+func readContainerStats(instance PodmanInstance) ([]define.ContainerStats, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), instance.statsTimeout)
+
+	defer cancel()
+
+	reports, err := instance.ContainerEngine.ContainerStats(
+		ctx,
+		[]string{},
+		entities.ContainerStatsOptions{Stream: false, Interval: 1})
+	if err != nil {
+		return nil, err
+	}
+
+	select {
+	case <-ctx.Done():
+		return nil, ErrDeadline
+	case report, ok := <-reports:
+		if !ok {
+			if ctx.Err() != nil {
+				return nil, ErrDeadline
+			}
+
+			return nil, fmt.Errorf("container stats channel closed before first report: %w", io.ErrUnexpectedEOF)
+		}
+
+		if report.Error != nil {
+			return nil, fmt.Errorf("reading container stats: %w", report.Error)
+		}
+
+		return report.Stats, nil
+	}
+}
+
 func updateContainerSize(ctx context.Context, logger *slog.Logger, instance PodmanInstance) {
+	start := time.Now()
 	reports, err := instance.ContainerEngine.ContainerList(
 		ctx,
 		entities.ContainerListOptions{All: true, Pod: false, Size: true},
 	)
 
+	instance.health.request("container_list_size", start, err)
 	storeContainerSize(logger, instance, reports, err)
 }
 
@@ -226,6 +240,7 @@ func updateContainerSize(ctx context.Context, logger *slog.Logger, instance Podm
 // transient error does not hide the containers from the container collector.
 func storeContainerSize(logger *slog.Logger, instance PodmanInstance, reports []entities.ListContainer, err error) {
 	if err != nil {
+		instance.health.refresh(sizeCacheName, len(instance.cache.sizes.load()), err)
 		logger.Warn("failed to update container size cache, keeping last known sizes", "error", err)
 
 		return
@@ -248,5 +263,6 @@ func storeContainerSize(logger *slog.Logger, instance PodmanInstance, reports []
 	cache := &instance.cache.sizes
 	cache.cacheLock.Lock()
 	cache.snapshot = next
+	instance.health.refresh(sizeCacheName, len(next), nil)
 	cache.cacheLock.Unlock()
 }
