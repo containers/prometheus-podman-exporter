@@ -2,6 +2,7 @@ package collector
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -10,20 +11,26 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// Namespace defines the common namespace to be used by all metrics.
+const labelCollector = "collector"
+
 const namespace = "podman"
 
 var (
 	scrapeDurationDesc = prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "scrape", "collector_duration_seconds"),
 		"podman_prometheus_exporter: Duration of a collector scrape.",
-		[]string{"collector"},
+		[]string{labelCollector},
 		nil,
+	)
+	instanceSuccessDesc = prometheus.NewDesc(
+		"podman_scrape_collector_instance_success",
+		"Whether a collector succeeded for a named Podman instance.",
+		[]string{labelCollector, labelInstance}, nil,
 	)
 	scrapeSuccessDesc = prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "scrape", "collector_success"),
 		"podman_prometheus_exporter: Whether a collector succeeded.",
-		[]string{"collector"},
+		[]string{labelCollector},
 		nil,
 	)
 
@@ -37,10 +44,8 @@ const (
 )
 
 var (
-	factories              = make(map[string]func(logger *slog.Logger, instances []pdcs.PodmanInstance) (Collector, error))
-	initiatedCollectorsMtx = sync.Mutex{}
-	initiatedCollectors    = make(map[string]Collector)
-	collectorState         = make(map[string]bool)
+	factories      = make(map[string]func(logger *slog.Logger, instances []pdcs.PodmanInstance) (Collector, error))
+	collectorState = make(map[string]bool)
 )
 
 // Collector is the interface a collector has to implement.
@@ -66,25 +71,17 @@ type PodmanCollector struct {
 func NewPodmanCollector(logger *slog.Logger, instances []pdcs.PodmanInstance) (*PodmanCollector, error) {
 	collectors := make(map[string]Collector)
 
-	initiatedCollectorsMtx.Lock()
-	defer initiatedCollectorsMtx.Unlock()
-
 	for key, enabled := range collectorState {
 		if !enabled {
 			continue
 		}
 
-		if collector, ok := initiatedCollectors[key]; ok {
-			collectors[key] = collector
-		} else {
-			collector, err := factories[key](logger, instances)
-			if err != nil {
-				return nil, err
-			}
-
-			collectors[key] = collector
-			initiatedCollectors[key] = collector
+		c, err := factories[key](logger, instances)
+		if err != nil {
+			return nil, err
 		}
+
+		collectors[key] = c
 	}
 
 	return &PodmanCollector{Collectors: collectors, logger: logger}, nil
@@ -95,6 +92,8 @@ func (p PodmanCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- scrapeDurationDesc
 
 	ch <- scrapeSuccessDesc
+
+	ch <- instanceSuccessDesc
 }
 
 // Collect implements the prometheus.Collector interface.
@@ -174,4 +173,32 @@ func SetPodmanCollectorState(name string, state bool) {
 			collectorState[key] = state
 		}
 	}
+}
+
+func collectInstances(ch chan<- prometheus.Metric, name string, instances []pdcs.PodmanInstance,
+	collect func(pdcs.PodmanInstance) error,
+) error {
+	var failures []error
+
+	for _, instance := range instances {
+		err := collect(instance)
+		if instance.Name == "" {
+			if err != nil {
+				failures = append(failures, err)
+			}
+
+			continue
+		}
+
+		success := 1.0
+		if err != nil {
+			success = 0
+
+			failures = append(failures, fmt.Errorf("instance %q: %w", instance.Name, err))
+		}
+
+		ch <- prometheus.MustNewConstMetric(instanceSuccessDesc, prometheus.GaugeValue, success, name, instance.Name)
+	}
+
+	return errors.Join(failures...)
 }

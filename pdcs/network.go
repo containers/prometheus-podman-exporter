@@ -1,6 +1,7 @@
 package pdcs
 
 import (
+	"context"
 	"strings"
 
 	"go.podman.io/common/libnetwork/types"
@@ -24,7 +25,7 @@ type listPrintReports struct {
 func Networks(instance PodmanInstance) ([]Network, error) {
 	networks := make([]Network, 0)
 
-	reports, err := instance.ContainerEngine.NetworkList(pdcsContext, entities.NetworkListOptions{})
+	reports, err := instance.ContainerEngine.NetworkList(context.Background(), entities.NetworkListOptions{})
 	if err != nil {
 		return networks, err
 	}

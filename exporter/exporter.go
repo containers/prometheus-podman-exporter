@@ -1,9 +1,13 @@
 package exporter
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/containers/prometheus-podman-exporter/collector"
@@ -60,28 +64,39 @@ func Start(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 
+	if cmdOptions.cacheDuration <= 0 || cmdOptions.containerStatsTimeout <= 0 {
+		return errInvalidTimeoutDuration
+	}
+
 	logger := promslog.New(promlogConfig)
 
-	err = setEnabledCollectors(cmdOptions)
-	if err != nil {
-		logger.Error("cannot set enabled collectors", "err", err)
-
-		return err
-	}
+	setEnabledCollectors(cmdOptions)
 
 	logger.Info("starting podman-prometheus-exporter", "version", version.Info())
 	logger.Info("metrics", "enhanced", cmdOptions.enhanceMetrics)
 
-	// setup podman registry and container stat timeout
-	pdcs.SetContainerStatsTimeout(logger, cmdOptions.containerStatsTimeout)
-	instances := pdcs.SetupRegistry(cmdOptions.podmanSockets)
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
-	http.Handle(
+	// Keep the Podman connections available while active scrapes drain.
+	workerCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+
+	stopStartupCancel := context.AfterFunc(ctx, cancel)
+	defer stopStartupCancel()
+
+	instances, err := pdcs.NewRegistry(workerCtx, cmdOptions.podmanSockets, cmdOptions.containerStatsTimeout)
+	if err != nil {
+		return err
+	}
+
+	mux := http.NewServeMux()
+	mux.Handle(
 		cmdOptions.webTelemetryPath,
 		newHandler(cmdOptions.webDisableExporterMetrics, cmdOptions.webMaxRequests, logger, instances),
 	)
 
-	http.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		_, err := w.Write([]byte(`<html>
 			<head><title>Podman Exporter</title></head>
 			<body>
@@ -94,20 +109,20 @@ func Start(cmd *cobra.Command, _ []string) error {
 		}
 	})
 
-	// start podman event streamer and initiate first update.
-	updateImages := cmdOptions.enableAll || cmdOptions.enableImages
+	wait := pdcs.StartWorkers(workerCtx, logger, instances, cmdOptions.cacheDuration,
+		cmdOptions.enableAll || cmdOptions.enableImages, cmdOptions.enableAll || cmdOptions.enableDiskUsage)
 
-	go pdcs.StartEventStreamer(logger, instances, updateImages)
+	stopStartupCancel()
 
-	pdcs.StartCacheSizeTicker(logger, instances, cmdOptions.cacheDuration)
-
-	if cmdOptions.enableAll || cmdOptions.enableDiskUsage {
-		pdcs.StartDiskUsageTicker(logger, instances, cmdOptions.cacheDuration)
-	}
+	defer func() {
+		cancel()
+		wait()
+	}()
 
 	logger.Info("Listening on", "addresses", cmdOptions.webListen)
 
 	server := &http.Server{
+		Handler:           mux,
 		ReadHeaderTimeout: 3 * time.Second, //nolint:mnd
 	}
 	serverSystemd := false
@@ -118,15 +133,38 @@ func Start(cmd *cobra.Command, _ []string) error {
 	toolkitFlag.WebListenAddresses = &serverWebListen
 	toolkitFlag.WebConfigFile = &cmdOptions.webConfigFile
 
-	err = web.ListenAndServe(server, toolkitFlag, logger)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return serve(ctx, server, func() error { return web.ListenAndServe(server, toolkitFlag, logger) })
 }
 
-func setEnabledCollectors(opts *exporterOptions) error {
+func serve(ctx context.Context, server *http.Server, listen func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- listen() }()
+
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+
+	const gracePeriod = 10 * time.Second
+
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), gracePeriod)
+	defer cancel()
+
+	err := server.Shutdown(shutdownCtx)
+	if err != nil {
+		return errors.Join(err, server.Close())
+	}
+
+	err = <-done
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+
+	return err
+}
+
+func setEnabledCollectors(opts *exporterOptions) {
 	enList := []string{"container"}
 
 	collector.RegisterVariableLabels(opts.storeLabels, opts.whiteListedLabels, opts.enhanceMetrics)
@@ -146,8 +184,6 @@ func setEnabledCollectors(opts *exporterOptions) error {
 	for _, col := range enList {
 		collector.SetPodmanCollectorState(col, true)
 	}
-
-	return nil
 }
 
 func getEnabledCollectors(opts *exporterOptions) []string {

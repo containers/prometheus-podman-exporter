@@ -2,83 +2,106 @@ package pdcs
 
 import (
 	"context"
-	"log"
 	"log/slog"
+	"sync"
+	"time"
 
 	"go.podman.io/podman/v6/libpod/events"
 	"go.podman.io/podman/v6/pkg/domain/entities"
 )
 
-func StartEventStreamer(logger *slog.Logger, instances []PodmanInstance, updateImage bool) {
-	var eventOptions entities.EventsOptions
+// StartWorkers primes the caches and returns a wait function for shutdown.
+func StartWorkers(
+	ctx context.Context, logger *slog.Logger, instances []PodmanInstance,
+	interval time.Duration, images, disk bool,
+) func() {
+	var workers sync.WaitGroup
 
-	logger.Info("starting podman event streamer")
+	for _, instance := range instances {
+		log := logger.With("podman_instance", instance.Name)
+		refresh := func() {
+			updateContainerSize(ctx, log, instance)
 
-	if updateImage {
-		logger.Debug("update images")
+			if disk && ctx.Err() == nil {
+				updateDiskUsage(ctx, instance)
+			}
+		}
+		refresh()
+		workers.Go(func() { runTicker(ctx, interval, refresh) })
 
-		for _, instance := range instances {
-			updateImages(instance)
+		if images {
+			updateImages(ctx, instance)
+			workers.Go(func() { watchImages(ctx, log, instance) })
 		}
 	}
 
-	errChannel := make(chan error)
-	restartChannel := make(chan bool)
-
-	for {
-		eventChannel := make(chan events.ReadResult, 1)
-		eventOptions.EventChan = eventChannel
-		eventOptions.Stream = true
-		eventOptions.Filter = []string{}
-
-		go func() {
-			logger.Debug("starting engine event reader")
-
-			for _, instance := range instances {
-				err := instance.ContainerEngine.Events(context.Background(), eventOptions)
-				if err != nil {
-					errChannel <- err
-				}
-			}
-		}()
-
-		go eventReader(logger, instances, eventChannel, errChannel, restartChannel, updateImage)
-
-		<-restartChannel
-	}
+	return workers.Wait
 }
 
-func eventReader(
-	logger *slog.Logger,
-	instances []PodmanInstance,
-	eventChannel chan events.ReadResult,
-	errChannel chan error,
-	restartChannel chan bool,
-	updateImage bool,
-) {
-	logger.Debug("starting event reader loop")
+func runTicker(ctx context.Context, interval time.Duration, refresh func()) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
 
 	for {
 		select {
-		case event, ok := <-eventChannel:
-			if !ok {
-				logger.Error("podman received event not ok")
-
-				restartChannel <- true
-
-				return
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if ctx.Err() == nil {
+				refresh()
 			}
+		}
+	}
+}
 
-			if updateImage && event.Event.Type == events.Image {
-				logger.Debug("update images")
+func watchImages(ctx context.Context, logger *slog.Logger, instance PodmanInstance) {
+	for ctx.Err() == nil {
+		err := readEvents(ctx, logger, instance)
+		if ctx.Err() != nil {
+			return
+		}
 
-				for _, instance := range instances {
-					updateImages(instance)
-				}
-			}
-		case err := <-errChannel:
+		logger.Warn("Podman event stream ended, reconnecting", "err", err)
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+			updateImages(ctx, instance)
+		}
+	}
+}
+
+func readEvents(ctx context.Context, logger *slog.Logger, instance PodmanInstance) error {
+	ch := make(chan events.ReadResult, 1)
+
+	started := make(chan error, 1)
+	go func() {
+		started <- instance.ContainerEngine.Events(ctx, entities.EventsOptions{EventChan: ch, Stream: true})
+	}()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case err := <-started:
 			if err != nil {
-				log.Fatal(err)
+				return err
+			}
+		// Remote engines return once the stream has been established.
+		case result, ok := <-ch:
+			if !ok {
+				return nil
+			}
+
+			if result.Error != nil {
+				logger.Warn("reading Podman event", "err", result.Error)
+
+				continue
+			}
+
+			if result.Event != nil && result.Event.Type == events.Image {
+				updateImages(ctx, instance)
 			}
 		}
 	}

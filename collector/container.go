@@ -124,7 +124,7 @@ func NewContainerStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInst
 func (c *containerCollector) Update(ch chan<- prometheus.Metric) error {
 	scrape := *c
 
-	for _, instance := range c.instances {
+	return collectInstances(ch, "container", c.instances, func(instance pdcs.PodmanInstance) error {
 		reports, err := pdcs.Containers(instance)
 		if err != nil {
 			return err
@@ -139,9 +139,9 @@ func (c *containerCollector) Update(ch chan<- prometheus.Metric) error {
 		for _, rep := range reports {
 			scrape.collectContainer(ch, instance.Name, rep, statsByID[rep.ID])
 		}
-	}
 
-	return nil
+		return nil
+	})
 }
 
 func (c *containerCollector) collectContainer(

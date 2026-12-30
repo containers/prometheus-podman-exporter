@@ -2,8 +2,9 @@ package pdcs
 
 import (
 	"context"
+	"fmt"
 	"io"
-	"log"
+	"time"
 
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
@@ -17,12 +18,28 @@ type PodmanInstance struct {
 	Name            string
 	ContainerEngine entities.ContainerEngine
 	ImageEngine     entities.ImageEngine
+	cache           *instanceCache
+	statsTimeout    time.Duration
 }
 
-var pdcsContext = context.Background()
+type instanceCache struct {
+	sizes  containerSizeCache
+	images ImageReport
+	disk   diskUsageReport
+}
 
-// SetupRegistry will initialize podman registry.
+// SetupRegistry retains the original startup API for callers using default settings.
 func SetupRegistry(sockets map[string]string) []PodmanInstance {
+	instances, err := NewRegistry(context.Background(), sockets, time.Second)
+	if err != nil {
+		panic(err)
+	}
+
+	return instances
+}
+
+// NewRegistry initializes independent engines and caches for this exporter.
+func NewRegistry(ctx context.Context, sockets map[string]string, timeout time.Duration) ([]PodmanInstance, error) {
 	// disable logrus output
 	logrus.SetOutput(io.Discard)
 
@@ -34,12 +51,12 @@ func SetupRegistry(sockets map[string]string) []PodmanInstance {
 
 		containerEngine, err := registry.NewContainerEngine(&cobra.Command{}, []string{})
 		if err != nil {
-			log.Fatal(err)
+			return nil, err
 		}
 
 		imageEngine, err := registry.NewImageEngine(&cobra.Command{}, []string{})
 		if err != nil {
-			log.Fatal(err)
+			return nil, err
 		}
 
 		instances = []PodmanInstance{
@@ -52,37 +69,24 @@ func SetupRegistry(sockets map[string]string) []PodmanInstance {
 		i := 0
 
 		for instance, socket := range sockets {
-			ctx, err := bindings.NewConnection(
-				pdcsContext,
-				socket,
-			)
+			clientCtx, err := bindings.NewConnection(ctx, socket)
 			if err != nil {
-				log.Fatal(err)
+				return nil, fmt.Errorf("connecting to Podman instance %q: %w", instance, err)
 			}
 
 			instances[i] = PodmanInstance{
 				Name:            instance,
-				ContainerEngine: &tunnel.ContainerEngine{ClientCtx: ctx},
-				ImageEngine:     &tunnel.ImageEngine{ClientCtx: ctx},
+				ContainerEngine: &tunnel.ContainerEngine{ClientCtx: clientCtx},
+				ImageEngine:     &tunnel.ImageEngine{ClientCtx: clientCtx},
 			}
 			i++
 		}
 	}
 
-	// init Reps map
-	imageReps = make(map[string]*ImageReport)
-	diskUsageReps = make(map[string]*diskUsageReport)
-
-	for _, instance := range instances {
-		imageReps[instance.Name] = &ImageReport{}
-		diskUsageReps[instance.Name] = &diskUsageReport{}
+	for i := range instances {
+		instances[i].cache = &instanceCache{}
+		instances[i].statsTimeout = timeout
 	}
 
-	cntSizeCache.byInstance = make(map[string]map[string]containerSize)
-
-	return instances
-}
-
-func GetContext() context.Context {
-	return pdcsContext
+	return instances, nil
 }

@@ -1,19 +1,17 @@
 package pdcs
 
+import "context"
+
 var (
-	UpdateImages       = updateImages
+	UpdateImages       = func(i PodmanInstance) { updateImages(context.Background(), i) }
 	DedupImages        = dedupImages
-	UpdateDiskUsage    = updateDiskUsage
+	UpdateDiskUsage    = func(i PodmanInstance) { updateDiskUsage(context.Background(), i) }
 	SummarizeDiskUsage = summarizeDiskUsage
 	StoreContainerSize = storeContainerSize
 )
 
 // CachedContainerSize returns the cached rw and rootfs size of a container.
-func CachedContainerSize(instance string, id string) (int64, int64, bool) {
-	cntSizeCache.cacheLock.Lock()
-	defer cntSizeCache.cacheLock.Unlock()
-
-	size, ok := cntSizeCache.byInstance[instance][getID(id)]
-
+func CachedContainerSize(instance PodmanInstance, id string) (int64, int64, bool) {
+	size, ok := instance.cache.sizes.load()[getID(id)]
 	return size.rwSize, size.rootFsSize, ok
 }

@@ -1,6 +1,7 @@
 package pdcs
 
 import (
+	"context"
 	"strings"
 
 	"go.podman.io/podman/v6/libpod/define"
@@ -22,7 +23,7 @@ type reportInfo struct {
 func SystemInfo(instance PodmanInstance) (System, error) {
 	var sysinfo System
 
-	report, err := instance.ContainerEngine.Info(pdcsContext)
+	report, err := instance.ContainerEngine.Info(context.Background())
 	if err != nil {
 		return sysinfo, err
 	}

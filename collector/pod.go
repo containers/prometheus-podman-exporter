@@ -44,7 +44,7 @@ func NewPodStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInstance) 
 func (c *podCollector) Update(ch chan<- prometheus.Metric) error {
 	scrape := *c
 
-	for _, instance := range c.instances {
+	return collectInstances(ch, "pod", c.instances, func(instance pdcs.PodmanInstance) error {
 		reports, err := pdcs.Pods(instance)
 		if err != nil {
 			return err
@@ -53,9 +53,9 @@ func (c *podCollector) Update(ch chan<- prometheus.Metric) error {
 		for _, rep := range reports {
 			scrape.collectPod(ch, instance.Name, rep)
 		}
-	}
 
-	return nil
+		return nil
+	})
 }
 
 func (c *podCollector) collectPod(ch chan<- prometheus.Metric, instance string, rep pdcs.Pod) {

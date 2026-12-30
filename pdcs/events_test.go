@@ -1,6 +1,7 @@
 package pdcs_test
 
 import (
+	"context"
 	"os/exec"
 	"time"
 
@@ -18,7 +19,9 @@ var _ = Describe("Pdcs/Events", func() {
 
 		imageCount01 := len(podmanImages)
 		logger := promslog.New(&promslog.Config{})
-		go pdcs.StartEventStreamer(logger, instances, true)
+		ctx, cancel := context.WithCancel(context.Background())
+		wait := pdcs.StartWorkers(ctx, logger, instances, time.Hour, true, false)
+		DeferCleanup(func() { cancel(); wait() })
 
 		testImage := "quay.io/libpod/alpine"
 

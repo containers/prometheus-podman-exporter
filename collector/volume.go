@@ -34,7 +34,7 @@ func NewVolumeStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInstanc
 
 // Update reads and exposes networks stats.
 func (c volumeCollector) Update(ch chan<- prometheus.Metric) error {
-	for _, instance := range c.instances {
+	return collectInstances(ch, "volume", c.instances, func(instance pdcs.PodmanInstance) error {
 		var createdLabels []string
 
 		volumeLabels := make([]string, 0, len(volumeDefaultLabels)+1)
@@ -86,7 +86,7 @@ func (c volumeCollector) Update(ch chan<- prometheus.Metric) error {
 
 			ch <- c.created.mustNewConstMetric(float64(rep.Created), append(labelsValue, rep.Name)...)
 		}
-	}
 
-	return nil
+		return nil
+	})
 }

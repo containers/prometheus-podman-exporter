@@ -42,7 +42,7 @@ func NewSystemCollector(logger *slog.Logger, instances []pdcs.PodmanInstance) (C
 
 // Update reads and exposes system information.
 func (c systemCollector) Update(ch chan<- prometheus.Metric) error {
-	for _, instance := range c.instances {
+	return collectInstances(ch, "system", c.instances, func(instance pdcs.PodmanInstance) error {
 		info, err := pdcs.SystemInfo(instance)
 		if err != nil {
 			return err
@@ -88,7 +88,7 @@ func (c systemCollector) Update(ch chan<- prometheus.Metric) error {
 		ch <- c.conmonVer.mustNewConstMetric(1, append(labelsValue, info.Conmon)...)
 
 		ch <- c.buildahVer.mustNewConstMetric(1, append(labelsValue, info.Buildah)...)
-	}
 
-	return nil
+		return nil
+	})
 }
