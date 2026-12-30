@@ -75,7 +75,7 @@ func Start(cmd *cobra.Command, _ []string) error {
 	logger.Info("starting podman-prometheus-exporter", "version", version.Info())
 	logger.Info("metrics", "enhanced", cmdOptions.enhanceMetrics)
 
-	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(commandContext(cmd), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	// Keep the Podman connections available while active scrapes drain.
@@ -134,6 +134,16 @@ func Start(cmd *cobra.Command, _ []string) error {
 	toolkitFlag.WebConfigFile = &cmdOptions.webConfigFile
 
 	return serve(ctx, server, func() error { return web.ListenAndServe(server, toolkitFlag, logger) })
+}
+
+// Cobra only supplies a default context when the command runs through Execute.
+func commandContext(cmd *cobra.Command) context.Context {
+	ctx := cmd.Context()
+	if ctx == nil {
+		return context.Background()
+	}
+
+	return ctx
 }
 
 func serve(ctx context.Context, server *http.Server, listen func() error) error {

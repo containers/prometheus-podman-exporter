@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/spf13/cobra"
 )
 
 func TestServeShutdown(t *testing.T) {
@@ -39,5 +41,16 @@ func TestServeShutdown(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("server did not shut down")
+	}
+}
+
+func TestCommandContext(t *testing.T) {
+	cmd := &cobra.Command{}
+	if commandContext(cmd) == nil {
+		t.Fatal("direct Start needs a non-nil context")
+	}
+	cmd.SetContext(t.Context())
+	if commandContext(cmd) != t.Context() {
+		t.Fatal("caller context was replaced")
 	}
 }

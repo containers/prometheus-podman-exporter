@@ -99,9 +99,13 @@ The exporter collects metrics from all configured instances and adds a `podman_i
 
 For example:
 
-```text
+```shell
 podman_container_info{podman_instance="local",name="web"} 1
 podman_container_info{podman_instance="worker",name="database"} 1
+# HELP podman_scrape_collector_instance_success Whether a collector succeeded for a named Podman instance.
+# TYPE podman_scrape_collector_instance_success gauge
+podman_scrape_collector_instance_success{collector="container",podman_instance="local"} 1
+podman_scrape_collector_instance_success{collector="container",podman_instance="worker"} 1
 ```
 
 When `--podman.sockets` is configured, the exporter monitors only the specified socket instances. It does not additionally collect metrics from the local libpod instance.
