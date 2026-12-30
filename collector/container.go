@@ -135,8 +135,9 @@ func (c *containerCollector) Update(ch chan<- prometheus.Metric) error {
 			return err
 		}
 
+		statsByID := indexContainerStats(statReports)
 		for _, rep := range reports {
-			scrape.collectContainer(ch, instance.Name, rep, getContainerStat(rep.ID, statReports))
+			scrape.collectContainer(ch, instance.Name, rep, statsByID[rep.ID])
 		}
 	}
 
@@ -404,12 +405,16 @@ func (c *containerCollector) getContainerDescLabel(rep pdcs.Container, instance 
 	return metricLabels{labels: containerLabels, labelsValue: containerLabelsValue}.withExtraLabels(rep.Labels, instance)
 }
 
-func getContainerStat(containerID string, statReport []pdcs.ContainerStat) *pdcs.ContainerStat {
-	for _, cstat := range statReport {
-		if cstat.ID == containerID {
-			return &cstat
+func indexContainerStats(stats []pdcs.ContainerStat) map[string]*pdcs.ContainerStat {
+	byID := make(map[string]*pdcs.ContainerStat, len(stats))
+
+	for i := range stats {
+		stat := &stats[i]
+		// Preserve the first match if Podman returns duplicate IDs.
+		if _, found := byID[stat.ID]; !found {
+			byID[stat.ID] = stat
 		}
 	}
 
-	return nil
+	return byID
 }

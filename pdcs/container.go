@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"sync"
 	"time"
 
@@ -64,8 +63,8 @@ type ContainerStat struct {
 }
 
 type containerSizeCache struct {
-	cacheLock sync.Mutex
-	cache     map[string]containerSize // Immutable once published.
+	cacheLock  sync.Mutex
+	byInstance map[string]map[string]containerSize // Each instance snapshot is immutable once published.
 }
 
 type containerSize struct {
@@ -86,23 +85,12 @@ func Containers(instance PodmanInstance) ([]Container, error) {
 	}
 
 	cntSizeCache.cacheLock.Lock()
-	cacheSizeInfo := cntSizeCache.cache
+	sizes := cntSizeCache.byInstance[instance.Name]
 	cntSizeCache.cacheLock.Unlock()
 
 	for _, rep := range reports {
-		var (
-			rwSize     int64
-			rootFsSize int64
-		)
-
 		cntID := getID(rep.ID)
-		cacheID := getCacheID(instance.Name, rep.ID)
-
-		cntSizeInfo, ok := cacheSizeInfo[cacheID]
-		if ok {
-			rwSize = cntSizeInfo.rwSize
-			rootFsSize = cntSizeInfo.rootFsSize
-		}
+		size := sizes[cntID]
 
 		cntStatedAt := rep.StartedAt
 		cntExitedAt := rep.ExitedAt
@@ -130,8 +118,8 @@ func Containers(instance PodmanInstance) ([]Container, error) {
 			Health:     conReporter{rep}.health(),
 			Ports:      conReporter{rep}.ports(),
 			Labels:     rep.Labels,
-			RwSize:     rwSize,
-			RootFsSize: rootFsSize,
+			RwSize:     size.rwSize,
+			RootFsSize: size.rootFsSize,
 		})
 	}
 
@@ -271,15 +259,10 @@ func storeContainerSize(logger *slog.Logger, instance PodmanInstance, reports []
 		return
 	}
 
-	cntSizeCache.cacheLock.Lock()
-	defer cntSizeCache.cacheLock.Unlock()
-
-	// Scrapes may still be reading the previous snapshot without the lock.
-	next := maps.Clone(cntSizeCache.cache)
+	// A successful listing replaces only this instance, dropping deleted containers.
+	next := make(map[string]containerSize, len(reports))
 
 	for _, cnt := range reports {
-		cacheID := getCacheID(instance.Name, cnt.ID)
-
 		var cntSz containerSize
 
 		if cnt.Size != nil {
@@ -287,8 +270,10 @@ func storeContainerSize(logger *slog.Logger, instance PodmanInstance, reports []
 			cntSz.rootFsSize = cnt.Size.RootFsSize
 		}
 
-		next[cacheID] = cntSz
+		next[getID(cnt.ID)] = cntSz
 	}
 
-	cntSizeCache.cache = next
+	cntSizeCache.cacheLock.Lock()
+	cntSizeCache.byInstance[instance.Name] = next
+	cntSizeCache.cacheLock.Unlock()
 }

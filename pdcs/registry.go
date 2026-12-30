@@ -78,7 +78,7 @@ func SetupRegistry(sockets map[string]string) []PodmanInstance {
 		diskUsageReps[instance.Name] = &diskUsageReport{}
 	}
 
-	cntSizeCache.cache = make(map[string]containerSize)
+	cntSizeCache.byInstance = make(map[string]map[string]containerSize)
 
 	return instances
 }
