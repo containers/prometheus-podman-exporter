@@ -36,11 +36,6 @@ type containerCollector struct {
 	instances        []pdcs.PodmanInstance
 }
 
-type containerDescLabels struct {
-	labels      []string
-	labelsValue []string
-}
-
 func init() {
 	registerCollector("container", defaultEnabled, NewContainerStatsCollector)
 }
@@ -127,7 +122,7 @@ func NewContainerStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInst
 
 // Update reads and exposes container stats.
 func (c *containerCollector) Update(ch chan<- prometheus.Metric) error {
-	defaultContainersLabel := []string{"id", "pod_id", "pod_name"}
+	scrape := *c
 
 	for _, instance := range c.instances {
 		reports, err := pdcs.Containers(instance)
@@ -141,86 +136,95 @@ func (c *containerCollector) Update(ch chan<- prometheus.Metric) error {
 		}
 
 		for _, rep := range reports {
-			cntLabelsInfo := c.getContainerDescLabel(rep, instance.Name)
-
-			if enhanceAllMetrics {
-				defaultContainersLabel = cntLabelsInfo.labels
-			}
-
-			infoDesc := prometheus.NewDesc(
-				prometheus.BuildFQName(namespace, "container", "info"),
-				"Container information.",
-				cntLabelsInfo.labels, nil,
-			)
-
-			c.info.desc = infoDesc
-
-			cntStat := getContainerStat(rep.ID, statReports)
-
-			ch <- c.info.mustNewConstMetric(1, cntLabelsInfo.labelsValue...)
-
-			c.updateInfo(ch, &rep, cntLabelsInfo, defaultContainersLabel, enhanceAllMetrics)
-			c.updateStats(ch, &rep, cntStat, cntLabelsInfo, defaultContainersLabel, enhanceAllMetrics)
+			scrape.collectContainer(ch, instance.Name, rep, getContainerStat(rep.ID, statReports))
 		}
 	}
 
 	return nil
 }
 
+func (c *containerCollector) collectContainer(
+	ch chan<- prometheus.Metric,
+	instance string,
+	rep pdcs.Container,
+	cntStat *pdcs.ContainerStat,
+) {
+	info := c.getContainerDescLabel(rep, instance)
+	metrics := info
+
+	if !enhanceAllMetrics {
+		metrics = metricLabels{
+			labels:      []string{labelID, labelPodID, labelPodName},
+			labelsValue: []string{rep.ID, rep.PodID, rep.PodName},
+		}.withInstance(instance)
+	}
+
+	infoDesc := prometheus.NewDesc(
+		prometheus.BuildFQName(namespace, "container", "info"),
+		"Container information.",
+		info.labels, nil,
+	)
+
+	c.info.desc = infoDesc
+
+	ch <- c.info.mustNewConstMetric(1, info.labelsValue...)
+
+	c.updateInfo(ch, &rep, metrics)
+	c.updateStats(ch, cntStat, metrics)
+}
+
 func (c *containerCollector) updateInfo(
 	ch chan<- prometheus.Metric,
 	rep *pdcs.Container,
-	cntLabelsInfo *containerDescLabels,
-	defaultLabels []string,
-	enhance bool,
+	metrics metricLabels,
 ) {
 	stateDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "state"),
 		//nolint:lll
 		"Container current state (-1=unknown,0=created,1=initialized,2=running,3=stopped,4=paused,5=exited,6=removing,7=stopping).",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	healthDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "health"),
 		"Container current health (-1=unknown,0=healthy,1=unhealthy,2=starting).",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	createdDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "created_seconds"),
 		"Container creation time in unixtime.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	startedDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "started_seconds"),
 		"Container started time in unixtime.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	exitedDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "exited_seconds"),
 		"Container exited time in unixtime.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	exitedCodeDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "exit_code"),
 		"Container exit code, if the container has not exited or restarted then the exit code will be 0.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	rwSizeDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "rw_size_bytes"),
 		"Container top read-write layer size in bytes.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	rootFsSizeDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "rootfs_size_bytes"),
 		"Container root filesystem size in bytes.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	c.state.desc = stateDesc
@@ -232,139 +236,116 @@ func (c *containerCollector) updateInfo(
 	c.rwSize.desc = rwSizeDesc
 	c.rootFsSize.desc = rootFsSizeDesc
 
-	if enhance {
-		ch <- c.state.mustNewConstMetric(float64(rep.State), cntLabelsInfo.labelsValue...)
+	ch <- c.state.mustNewConstMetric(float64(rep.State), metrics.labelsValue...)
 
-		ch <- c.health.mustNewConstMetric(float64(rep.Health), cntLabelsInfo.labelsValue...)
+	ch <- c.health.mustNewConstMetric(float64(rep.Health), metrics.labelsValue...)
 
-		ch <- c.created.mustNewConstMetric(float64(rep.Created), cntLabelsInfo.labelsValue...)
+	ch <- c.created.mustNewConstMetric(float64(rep.Created), metrics.labelsValue...)
 
-		ch <- c.started.mustNewConstMetric(float64(rep.Started), cntLabelsInfo.labelsValue...)
+	ch <- c.started.mustNewConstMetric(float64(rep.Started), metrics.labelsValue...)
 
-		ch <- c.exited.mustNewConstMetric(float64(rep.Exited), cntLabelsInfo.labelsValue...)
+	ch <- c.exited.mustNewConstMetric(float64(rep.Exited), metrics.labelsValue...)
 
-		ch <- c.exitCode.mustNewConstMetric(float64(rep.ExitCode), cntLabelsInfo.labelsValue...)
+	ch <- c.exitCode.mustNewConstMetric(float64(rep.ExitCode), metrics.labelsValue...)
 
-		ch <- c.rwSize.mustNewConstMetric(float64(rep.RwSize), cntLabelsInfo.labelsValue...)
+	ch <- c.rwSize.mustNewConstMetric(float64(rep.RwSize), metrics.labelsValue...)
 
-		ch <- c.rootFsSize.mustNewConstMetric(float64(rep.RootFsSize), cntLabelsInfo.labelsValue...)
-
-		return
-	}
-
-	ch <- c.state.mustNewConstMetric(float64(rep.State), rep.ID, rep.PodID, rep.PodName)
-
-	ch <- c.health.mustNewConstMetric(float64(rep.Health), rep.ID, rep.PodID, rep.PodName)
-
-	ch <- c.created.mustNewConstMetric(float64(rep.Created), rep.ID, rep.PodID, rep.PodName)
-
-	ch <- c.started.mustNewConstMetric(float64(rep.Started), rep.ID, rep.PodID, rep.PodName)
-
-	ch <- c.exited.mustNewConstMetric(float64(rep.Exited), rep.ID, rep.PodID, rep.PodName)
-
-	ch <- c.exitCode.mustNewConstMetric(float64(rep.ExitCode), rep.ID, rep.PodID, rep.PodName)
-
-	ch <- c.rwSize.mustNewConstMetric(float64(rep.RwSize), rep.ID, rep.PodID, rep.PodName)
-
-	ch <- c.rootFsSize.mustNewConstMetric(float64(rep.RootFsSize), rep.ID, rep.PodID, rep.PodName)
+	ch <- c.rootFsSize.mustNewConstMetric(float64(rep.RootFsSize), metrics.labelsValue...)
 }
 
 func (c *containerCollector) updateStats(
 	ch chan<- prometheus.Metric,
-	rep *pdcs.Container,
 	cntStat *pdcs.ContainerStat,
-	cntLabelsInfo *containerDescLabels,
-	defaultLabels []string,
-	enhance bool,
+	metrics metricLabels,
 ) {
 	pidsDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "pids"),
 		"Container pid number.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	cpuDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "cpu_seconds_total"),
 		"total CPU time spent for container in seconds.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	cpuSystemDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "cpu_system_seconds_total"),
 		"total system CPU time spent for container in seconds.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	memUsageDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "mem_usage_bytes"),
 		"Container memory usage.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	memLimitDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "mem_limit_bytes"),
 		"Container memory limit.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	netInputDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "net_input_total"),
 		"Container network input in bytes.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	netInputDroppedDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "net_input_dropped_total"),
 		"Container network input dropped.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	netInputErrorsDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "net_input_errors_total"),
 		"Container network input errors.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	netInputPacketsDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "net_input_packets_total"),
 		"Container network input packets.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	netOutputDroppedDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "net_output_dropped_total"),
 		"Container network output dropped.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	netOutputErrorsDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "net_output_errors_total"),
 		"Container network output errors.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	netOutputPacketsDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "net_output_packets_total"),
 		"Container network output packets.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	netOutputDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "net_output_total"),
 		"Container network output in bytes.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	blockInputDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "block_input_total"),
 		"Container block input in bytes.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	blockOutputDesc := prometheus.NewDesc(
 		prometheus.BuildFQName(namespace, "container", "block_output_total"),
 		"Container block output in bytes.",
-		defaultLabels, nil,
+		metrics.labels, nil,
 	)
 
 	c.pids.desc = pidsDesc
@@ -383,121 +364,44 @@ func (c *containerCollector) updateStats(
 	c.blockInput.desc = blockInputDesc
 	c.blockOutput.desc = blockOutputDesc
 
-	if enhance {
-		if cntStat != nil {
-			ch <- c.pids.mustNewConstMetric(float64(cntStat.PIDs), cntLabelsInfo.labelsValue...)
-
-			ch <- c.cpu.mustNewConstMetric(cntStat.CPU, cntLabelsInfo.labelsValue...)
-
-			ch <- c.cpuSystem.mustNewConstMetric(cntStat.CPUSystem, cntLabelsInfo.labelsValue...)
-
-			ch <- c.memUsage.mustNewConstMetric(float64(cntStat.MemUsage), cntLabelsInfo.labelsValue...)
-
-			ch <- c.memLimit.mustNewConstMetric(float64(cntStat.MemLimit), cntLabelsInfo.labelsValue...)
-
-			ch <- c.netInput.mustNewConstMetric(float64(cntStat.NetInput), cntLabelsInfo.labelsValue...)
-
-			ch <- c.netInputDropped.mustNewConstMetric(float64(cntStat.NetInputDropped), cntLabelsInfo.labelsValue...)
-
-			ch <- c.netInputErrors.mustNewConstMetric(float64(cntStat.NetInputErrors), cntLabelsInfo.labelsValue...)
-
-			ch <- c.netInputPackets.mustNewConstMetric(float64(cntStat.NetInputPackets), cntLabelsInfo.labelsValue...)
-
-			ch <- c.netOutput.mustNewConstMetric(float64(cntStat.NetOutput), cntLabelsInfo.labelsValue...)
-
-			ch <- c.netOutputDropped.mustNewConstMetric(float64(cntStat.NetOutputDropped), cntLabelsInfo.labelsValue...)
-
-			ch <- c.netOutputErrors.mustNewConstMetric(float64(cntStat.NetOutputErrors), cntLabelsInfo.labelsValue...)
-
-			ch <- c.netOutputPackets.mustNewConstMetric(float64(cntStat.NetOutputPackets), cntLabelsInfo.labelsValue...)
-
-			ch <- c.blockInput.mustNewConstMetric(float64(cntStat.BlockInput), cntLabelsInfo.labelsValue...)
-
-			ch <- c.blockOutput.mustNewConstMetric(float64(cntStat.BlockOutput), cntLabelsInfo.labelsValue...)
-		}
-
-		return
-	}
-
 	if cntStat != nil {
-		ch <- c.pids.mustNewConstMetric(float64(cntStat.PIDs), rep.ID, rep.PodID, rep.PodName)
+		ch <- c.pids.mustNewConstMetric(float64(cntStat.PIDs), metrics.labelsValue...)
 
-		ch <- c.cpu.mustNewConstMetric(cntStat.CPU, rep.ID, rep.PodID, rep.PodName)
+		ch <- c.cpu.mustNewConstMetric(cntStat.CPU, metrics.labelsValue...)
 
-		ch <- c.cpuSystem.mustNewConstMetric(cntStat.CPUSystem, rep.ID, rep.PodID, rep.PodName)
+		ch <- c.cpuSystem.mustNewConstMetric(cntStat.CPUSystem, metrics.labelsValue...)
 
-		ch <- c.memUsage.mustNewConstMetric(float64(cntStat.MemUsage), rep.ID, rep.PodID, rep.PodName)
+		ch <- c.memUsage.mustNewConstMetric(float64(cntStat.MemUsage), metrics.labelsValue...)
 
-		ch <- c.memLimit.mustNewConstMetric(float64(cntStat.MemLimit), rep.ID, rep.PodID, rep.PodName)
+		ch <- c.memLimit.mustNewConstMetric(float64(cntStat.MemLimit), metrics.labelsValue...)
 
-		ch <- c.netInput.mustNewConstMetric(float64(cntStat.NetInput), rep.ID, rep.PodID, rep.PodName)
+		ch <- c.netInput.mustNewConstMetric(float64(cntStat.NetInput), metrics.labelsValue...)
 
-		ch <- c.netInputDropped.mustNewConstMetric(float64(cntStat.NetInputDropped), rep.ID, rep.PodID, rep.PodName)
+		ch <- c.netInputDropped.mustNewConstMetric(float64(cntStat.NetInputDropped), metrics.labelsValue...)
 
-		ch <- c.netInputErrors.mustNewConstMetric(float64(cntStat.NetInputErrors), rep.ID, rep.PodID, rep.PodName)
+		ch <- c.netInputErrors.mustNewConstMetric(float64(cntStat.NetInputErrors), metrics.labelsValue...)
 
-		ch <- c.netInputPackets.mustNewConstMetric(float64(cntStat.NetInputPackets), rep.ID, rep.PodID, rep.PodName)
+		ch <- c.netInputPackets.mustNewConstMetric(float64(cntStat.NetInputPackets), metrics.labelsValue...)
 
-		ch <- c.netOutput.mustNewConstMetric(float64(cntStat.NetOutput), rep.ID, rep.PodID, rep.PodName)
+		ch <- c.netOutput.mustNewConstMetric(float64(cntStat.NetOutput), metrics.labelsValue...)
 
-		ch <- c.netOutputDropped.mustNewConstMetric(float64(cntStat.NetOutputDropped), rep.ID, rep.PodID, rep.PodName)
+		ch <- c.netOutputDropped.mustNewConstMetric(float64(cntStat.NetOutputDropped), metrics.labelsValue...)
 
-		ch <- c.netOutputErrors.mustNewConstMetric(float64(cntStat.NetOutputErrors), rep.ID, rep.PodID, rep.PodName)
+		ch <- c.netOutputErrors.mustNewConstMetric(float64(cntStat.NetOutputErrors), metrics.labelsValue...)
 
-		ch <- c.netOutputPackets.mustNewConstMetric(float64(cntStat.NetOutputPackets), rep.ID, rep.PodID, rep.PodName)
+		ch <- c.netOutputPackets.mustNewConstMetric(float64(cntStat.NetOutputPackets), metrics.labelsValue...)
 
-		ch <- c.blockInput.mustNewConstMetric(float64(cntStat.BlockInput), rep.ID, rep.PodID, rep.PodName)
+		ch <- c.blockInput.mustNewConstMetric(float64(cntStat.BlockInput), metrics.labelsValue...)
 
-		ch <- c.blockOutput.mustNewConstMetric(float64(cntStat.BlockOutput), rep.ID, rep.PodID, rep.PodName)
+		ch <- c.blockOutput.mustNewConstMetric(float64(cntStat.BlockOutput), metrics.labelsValue...)
 	}
 }
 
-func (c *containerCollector) getContainerDescLabel(rep pdcs.Container, instance string) *containerDescLabels {
+func (c *containerCollector) getContainerDescLabel(rep pdcs.Container, instance string) metricLabels {
 	containerLabels := containerDefaultLabels
 	containerLabelsValue := []string{rep.ID, rep.Name, rep.Image, rep.ImageID, rep.Ports, rep.PodID, rep.PodName} //nolint:lll
 
-	extraLabels, extraValues := c.getExtraLabelsAndValues(containerLabels, rep)
-
-	containerLabels = append(containerLabels, extraLabels...)
-	containerLabelsValue = append(containerLabelsValue, extraValues...)
-
-	// have instance label
-	if len(instance) != 0 {
-		containerLabels = append(containerLabels, labelInstance)
-		containerLabelsValue = append(containerLabelsValue, instance)
-	}
-
-	cntDescLabels := containerDescLabels{
-		labels:      containerLabels,
-		labelsValue: containerLabelsValue,
-	}
-
-	return &cntDescLabels
-}
-
-func (c *containerCollector) getExtraLabelsAndValues(
-	collectorLabels []string,
-	rep pdcs.Container,
-) ([]string, []string) {
-	extraLabels := make([]string, 0)
-	extraValues := make([]string, 0)
-
-	for label, value := range rep.Labels {
-		if slicesContains(collectorLabels, label) {
-			continue
-		}
-
-		validLabel := sanitizeLabelName(label)
-		if storeLabels {
-			extraLabels = append(extraLabels, validLabel)
-			extraValues = append(extraValues, value)
-		} else if whitelistContains(label) {
-			extraLabels = append(extraLabels, validLabel)
-			extraValues = append(extraValues, value)
-		}
-	}
-
-	return extraLabels, extraValues
+	return metricLabels{labels: containerLabels, labelsValue: containerLabelsValue}.withExtraLabels(rep.Labels, instance)
 }
 
 func getContainerStat(containerID string, statReport []pdcs.ContainerStat) *pdcs.ContainerStat {

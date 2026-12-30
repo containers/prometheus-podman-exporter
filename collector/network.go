@@ -30,7 +30,7 @@ func NewNetworkStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInstan
 }
 
 // Update reads and exposes networks stats.
-func (c *networkCollector) Update(ch chan<- prometheus.Metric) error {
+func (c networkCollector) Update(ch chan<- prometheus.Metric) error {
 	for _, instance := range c.instances {
 		reports, err := pdcs.Networks(instance)
 		if err != nil {

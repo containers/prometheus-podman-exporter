@@ -121,6 +121,15 @@ The table below list all existing collector and their description.
 | system    | exposes system (host) information
 | disk_usage | exposes disk usage information
 
+### Filter collectors per scrape
+
+Use `collect[]` once for each enabled collector to include in a scrape.
+For example, with the image collector enabled, request
+`/metrics?collect[]=container&collect[]=image` to collect only container and image metrics.
+Omit the parameter to run all enabled collectors. Empty, unknown, or disabled
+collector names return HTTP 400. Filtered and unfiltered scrapes share the
+`--web.max-requests` limit.
+
 ### Collectors examples output
 
 #### `container`

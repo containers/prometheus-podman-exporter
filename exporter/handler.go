@@ -1,10 +1,12 @@
 package exporter
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
-	"sort"
+	"slices"
 
 	"github.com/containers/prometheus-podman-exporter/collector"
 	"github.com/containers/prometheus-podman-exporter/pdcs"
@@ -14,6 +16,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
+var errUnknownCollector = errors.New("unknown or disabled collector")
+
 // handler wraps an unfiltered http.Handler but uses a filtered handler,
 // created on the fly, if filtering is requested. Create instances with
 // newHandler.
@@ -21,17 +25,27 @@ type handler struct {
 	unfilteredHandler http.Handler
 	// exporterMetricsRegistry is a separate registry for the metrics about
 	// the exporter itself.
-	disableExporterMetrics  bool
 	exporterMetricsRegistry *prometheus.Registry
-	maxRequests             int
+	inFlight                chan struct{}
 	logger                  *slog.Logger
-	instances               []pdcs.PodmanInstance
+	podman                  collector.PodmanCollector
 }
 
-// ServeHTTP implements http.Handler.
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// All scrapes share the same limit, including dynamically filtered handlers.
+	if h.inFlight != nil {
+		select {
+		case h.inFlight <- struct{}{}:
+			defer func() { <-h.inFlight }()
+		default:
+			http.Error(w, "Limit of concurrent requests reached, try again later.", http.StatusServiceUnavailable)
+
+			return
+		}
+	}
+
 	filters := r.URL.Query()["collect[]"]
-	h.logger.Debug("collect query:", "filters", fmt.Sprintf("%v", filters))
+	h.logger.Debug("collect query:", "filters", filters)
 
 	if len(filters) == 0 {
 		// No filters, use the prepared unfiltered handler.
@@ -43,15 +57,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	filteredHandler, err := h.innerHandler(filters...)
 	if err != nil {
 		h.logger.Warn("couldn't create filtered metrics handler:", "err", err)
-		w.WriteHeader(http.StatusBadRequest)
-
-		errMsg := []byte("couldn't create filtered metrics handler: ")
-		errMsg = fmt.Appendf(errMsg, "%s", err)
-
-		_, err := w.Write(errMsg)
-		if err != nil {
-			h.logger.Warn("failed to write filtered metrics error", "err", err)
-		}
+		http.Error(w, err.Error(), http.StatusBadRequest)
 
 		return
 	}
@@ -64,13 +70,23 @@ func newHandler(
 	maxRequests int,
 	logger *slog.Logger,
 	instances []pdcs.PodmanInstance,
-) *handler {
+) http.Handler {
+	podman, err := collector.NewPodmanCollector(logger, instances)
+	if err != nil {
+		panic(fmt.Sprintf("Couldn't create collector: %s", err))
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(podman.Collectors)) {
+		logger.Info("collector", "name", name)
+	}
+
 	h := &handler{
 		exporterMetricsRegistry: prometheus.NewRegistry(),
-		maxRequests:             maxRequests,
-		disableExporterMetrics:  disableExporterMetrics,
 		logger:                  logger,
-		instances:               instances,
+		podman:                  *podman,
+	}
+	if maxRequests > 0 {
+		h.inFlight = make(chan struct{}, maxRequests)
 	}
 
 	if !disableExporterMetrics {
@@ -87,40 +103,33 @@ func newHandler(
 
 	h.unfilteredHandler = innerHandler
 
+	if !disableExporterMetrics {
+		return promhttp.InstrumentMetricHandler(h.exporterMetricsRegistry, h)
+	}
+
 	return h
 }
 
-// innerHandler is used to create both the one unfiltered http.Handler to be
-// wrapped by the outer handler and also the filtered handlers created on the
-// fly. The former is accomplished by calling innerHandler without any arguments
-// (in which case it will log all the collectors enabled via command-line
-// flags).
 func (h *handler) innerHandler(filters ...string) (http.Handler, error) {
-	podc, err := collector.NewPodmanCollector(h.logger, h.instances)
-	if err != nil {
-		return nil, fmt.Errorf("couldn't create collector: %w", err)
-	}
+	// Copy the collector so each request can select a subset without changing
+	// the enabled collectors used by concurrent and subsequent scrapes.
+	podc := h.podman
+	if len(filters) > 0 {
+		podc.Collectors = make(map[string]collector.Collector)
+		for _, name := range filters {
+			c, ok := h.podman.Collectors[name]
+			if !ok {
+				return nil, fmt.Errorf("%w %q", errUnknownCollector, name)
+			}
 
-	// Only log the creation of an unfiltered handler, which should happen
-	// only once upon startup.
-	if len(filters) == 0 {
-		collectors := []string{}
-
-		for n := range podc.Collectors {
-			collectors = append(collectors, n)
-		}
-
-		sort.Strings(collectors)
-
-		for _, c := range collectors {
-			h.logger.Info("collector", "name", c)
+			podc.Collectors[name] = c
 		}
 	}
 
 	r := prometheus.NewRegistry()
 	r.MustRegister(version.NewCollector("prometheus_podman_exporter"))
 
-	err = r.Register(podc)
+	err := r.Register(podc)
 	if err != nil {
 		return nil, fmt.Errorf("couldn't register podman collector: %w", err)
 	}
@@ -128,20 +137,11 @@ func (h *handler) innerHandler(filters ...string) (http.Handler, error) {
 	handler := promhttp.HandlerFor(
 		prometheus.Gatherers{h.exporterMetricsRegistry, r},
 		promhttp.HandlerOpts{
-			ErrorLog:            slog.NewLogLogger(h.logger.Handler(), slog.LevelError),
-			ErrorHandling:       promhttp.ContinueOnError,
-			MaxRequestsInFlight: h.maxRequests,
-			Registry:            h.exporterMetricsRegistry,
+			ErrorLog:      slog.NewLogLogger(h.logger.Handler(), slog.LevelError),
+			ErrorHandling: promhttp.ContinueOnError,
+			Registry:      h.exporterMetricsRegistry,
 		},
 	)
-
-	if !h.disableExporterMetrics {
-		// Note that we have to use h.exporterMetricsRegistry here to
-		// use the same promhttp metrics for all expositions.
-		handler = promhttp.InstrumentMetricHandler(
-			h.exporterMetricsRegistry, handler,
-		)
-	}
 
 	return handler, nil
 }

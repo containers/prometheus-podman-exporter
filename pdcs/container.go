@@ -2,7 +2,10 @@ package pdcs
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"log/slog"
+	"maps"
 	"sync"
 	"time"
 
@@ -62,7 +65,7 @@ type ContainerStat struct {
 
 type containerSizeCache struct {
 	cacheLock sync.Mutex
-	cache     map[string]containerSize
+	cache     map[string]containerSize // Immutable once published.
 }
 
 type containerSize struct {
@@ -83,9 +86,7 @@ func Containers(instance PodmanInstance) ([]Container, error) {
 	}
 
 	cntSizeCache.cacheLock.Lock()
-
 	cacheSizeInfo := cntSizeCache.cache
-
 	cntSizeCache.cacheLock.Unlock()
 
 	for _, rep := range reports {
@@ -153,20 +154,25 @@ func ContainersStats(instance PodmanInstance) ([]ContainerStat, error) {
 		return stat, err
 	}
 
-	getStat := func() ([]define.ContainerStats, error) {
-		for {
-			select {
-			case <-ctx.Done():
-				return nil, ErrDeadline
-			case s := <-reports:
-				return s.Stats, nil
-			}
-		}
-	}
+	var statReport []define.ContainerStats
 
-	statReport, err := getStat()
-	if err != nil {
-		return nil, err
+	select {
+	case <-ctx.Done():
+		return nil, ErrDeadline
+	case report, ok := <-reports:
+		if !ok {
+			if ctx.Err() != nil {
+				return nil, ErrDeadline
+			}
+
+			return nil, fmt.Errorf("container stats channel closed before first report: %w", io.ErrUnexpectedEOF)
+		}
+
+		if report.Error != nil {
+			return nil, fmt.Errorf("reading container stats: %w", report.Error)
+		}
+
+		statReport = report.Stats
 	}
 
 	for _, rep := range statReport {
@@ -268,6 +274,9 @@ func storeContainerSize(logger *slog.Logger, instance PodmanInstance, reports []
 	cntSizeCache.cacheLock.Lock()
 	defer cntSizeCache.cacheLock.Unlock()
 
+	// Scrapes may still be reading the previous snapshot without the lock.
+	next := maps.Clone(cntSizeCache.cache)
+
 	for _, cnt := range reports {
 		cacheID := getCacheID(instance.Name, cnt.ID)
 
@@ -278,6 +287,8 @@ func storeContainerSize(logger *slog.Logger, instance PodmanInstance, reports []
 			cntSz.rootFsSize = cnt.Size.RootFsSize
 		}
 
-		cntSizeCache.cache[cacheID] = cntSz
+		next[cacheID] = cntSz
 	}
+
+	cntSizeCache.cache = next
 }
