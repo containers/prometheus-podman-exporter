@@ -13,7 +13,7 @@ func CachedContainerSize(instance string, id string) (int64, int64, bool) {
 	cntSizeCache.cacheLock.Lock()
 	defer cntSizeCache.cacheLock.Unlock()
 
-	size, ok := cntSizeCache.cache[getCacheID(instance, id)]
+	size, ok := cntSizeCache.byInstance[instance][getID(id)]
 
 	return size.rwSize, size.rootFsSize, ok
 }
