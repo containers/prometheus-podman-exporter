@@ -181,7 +181,11 @@ func collectInstances(ch chan<- prometheus.Metric, name string, instances []pdcs
 	var failures []error
 
 	for _, instance := range instances {
-		err := collect(instance)
+		connected, err := instance.Connected()
+		if err == nil {
+			err = collect(connected)
+		}
+
 		if instance.Name == "" {
 			if err != nil {
 				failures = append(failures, err)

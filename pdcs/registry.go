@@ -2,8 +2,13 @@ package pdcs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -18,6 +23,7 @@ type PodmanInstance struct {
 	Name            string
 	ContainerEngine entities.ContainerEngine
 	ImageEngine     entities.ImageEngine
+	pending         *pendingSocket
 	health          *healthMetrics
 	cache           *instanceCache
 	statsTimeout    time.Duration
@@ -39,7 +45,8 @@ func SetupRegistry(sockets map[string]string) []PodmanInstance {
 	return instances
 }
 
-// NewRegistry initializes independent engines and caches for this exporter.
+// NewRegistry keeps unreachable sockets pending. StartWorkers retries them and
+// Connected provides the initialized instance to collectors after recovery.
 func NewRegistry(ctx context.Context, sockets map[string]string, timeout time.Duration) ([]PodmanInstance, error) {
 	// disable logrus output
 	logrus.SetOutput(io.Discard)
@@ -64,23 +71,11 @@ func NewRegistry(ctx context.Context, sockets map[string]string, timeout time.Du
 			{Name: "", ContainerEngine: containerEngine, ImageEngine: imageEngine},
 		}
 	} else {
-		// use podman socket
-		instances = make([]PodmanInstance, len(sockets))
+		var err error
 
-		i := 0
-
-		for instance, socket := range sockets {
-			clientCtx, err := bindings.NewConnection(ctx, socket)
-			if err != nil {
-				return nil, fmt.Errorf("connecting to Podman instance %q: %w", instance, err)
-			}
-
-			instances[i] = PodmanInstance{
-				Name:            instance,
-				ContainerEngine: &tunnel.ContainerEngine{ClientCtx: clientCtx},
-				ImageEngine:     &tunnel.ImageEngine{ClientCtx: clientCtx},
-			}
-			i++
+		instances, err = socketInstances(ctx, sockets)
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -90,4 +85,133 @@ func NewRegistry(ctx context.Context, sockets map[string]string, timeout time.Du
 	}
 
 	return instances, nil
+}
+
+var (
+	// Podman's SSH dialer mutates ssh_config.DefaultUserSettings.
+	sshDialMu            sync.Mutex
+	errInvalidSocket     = errors.New("invalid Podman socket configuration")
+	errSocketUnavailable = errors.New("podman socket unavailable")
+)
+
+type pendingSocket struct {
+	uri        string
+	initialErr error
+	ready      atomic.Pointer[PodmanInstance]
+}
+
+// Connected returns a snapshot with initialized engines and primed caches.
+func (i *PodmanInstance) Connected() (PodmanInstance, error) {
+	if i.pending == nil {
+		return *i, nil
+	}
+
+	if ready := i.pending.ready.Load(); ready != nil {
+		return *ready, nil
+	}
+
+	return *i, errSocketUnavailable
+}
+
+func validSocket(uri string) bool {
+	u, err := url.Parse(uri)
+	if err != nil {
+		return false
+	}
+
+	switch u.Scheme {
+	case "unix":
+		return strings.HasPrefix(uri, "unix://") && (u.Host != "" || len(u.Path) > 1)
+	case "tcp":
+		return strings.HasPrefix(uri, "tcp://") && u.Hostname() != "" && u.Port() != ""
+	case "ssh":
+		return u.Hostname() != ""
+	default:
+		return false
+	}
+}
+
+func socketInstances(ctx context.Context, sockets map[string]string) ([]PodmanInstance, error) {
+	instances := make([]PodmanInstance, 0, len(sockets))
+	for name, uri := range sockets {
+		if strings.TrimSpace(name) == "" || !validSocket(uri) {
+			return nil, fmt.Errorf("%w for instance %q", errInvalidSocket, name)
+		}
+
+		instances = append(instances, PodmanInstance{Name: name, pending: &pendingSocket{uri: uri}})
+	}
+
+	var checks sync.WaitGroup
+
+	for idx := range instances {
+		// SSH dialing has its own timeout and can ignore context cancellation.
+		// Let the worker make the first attempt after startup.
+		if instances[idx].pending.isSSH() {
+			continue
+		}
+
+		checks.Go(func() {
+			instance := &instances[idx]
+
+			instance.pending.initialErr = instance.connect(ctx)
+			if instance.pending.initialErr == nil {
+				instance.pending = nil
+			}
+		})
+	}
+
+	checks.Wait()
+
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+
+	return instances, nil
+}
+
+func (p *pendingSocket) isSSH() bool {
+	return strings.HasPrefix(strings.ToLower(p.uri), "ssh://")
+}
+
+func (i *PodmanInstance) connect(ctx context.Context) error {
+	const (
+		socketTimeout = 3 * time.Second
+		sshTimeout    = 45 * time.Second
+	)
+
+	timeout := socketTimeout
+	if i.pending.isSSH() {
+		timeout = sshTimeout
+
+		sshDialMu.Lock()
+		defer sshDialMu.Unlock()
+
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+
+	// The bindings keep the connection context for subsequent requests. Limit
+	// only the handshake and leave a successful connection alive until shutdown.
+	attempt, cancel := context.WithCancel(ctx)
+	timer := time.AfterFunc(timeout, cancel)
+	client, err := bindings.NewConnection(attempt, i.pending.uri)
+	stopped := timer.Stop()
+
+	if err != nil {
+		cancel()
+
+		return err
+	}
+
+	if !stopped {
+		cancel()
+
+		return context.DeadlineExceeded
+	}
+
+	i.ContainerEngine = &tunnel.ContainerEngine{ClientCtx: client}
+	i.ImageEngine = &tunnel.ImageEngine{ClientCtx: client}
+
+	return nil
 }
