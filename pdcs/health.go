@@ -80,12 +80,7 @@ func (h *healthMetrics) request(operation string, start time.Time, err error) {
 	failures := h.requestErrors.WithLabelValues(operation)
 	if err != nil {
 		failures.Inc()
-		h.up.Set(0)
-
-		return
 	}
-
-	h.up.Set(1)
 }
 
 func (h *healthMetrics) refresh(cache string, entries int, err error) {

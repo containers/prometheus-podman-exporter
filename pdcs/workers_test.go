@@ -79,7 +79,7 @@ func TestSocketConfiguration(t *testing.T) {
 func TestPendingSocketShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	instances := []PodmanInstance{{Name: "offline", pending: &pendingSocket{uri: "unix:///not-running.sock", initialErr: errSocketUnavailable}}}
+	instances := []PodmanInstance{{Name: "offline", socket: &socketState{uri: "unix:///not-running.sock", initialErr: errSocketUnavailable}}}
 	wait := StartWorkers(ctx, slog.Default(), instances, time.Hour, true, true)
 	cancel()
 	done := make(chan struct{})
@@ -96,7 +96,7 @@ func TestSSHConnectionDeferred(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if instances[0].pending == nil || instances[0].pending.initialErr != nil {
+	if instances[0].socket == nil || instances[0].socket.initialErr != nil {
 		t.Fatal("unexpected SSH dial during registry initialization")
 	}
 }

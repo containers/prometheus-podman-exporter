@@ -121,9 +121,16 @@ The exporter starts even when some or all configured sockets are unavailable.
 It checks Unix and TCP sockets in parallel and starts SSH connections in the
 background. Failed connections retry after 1, 2, 4, 8, 16, then 30 seconds,
 with subsequent retries every 30 seconds.
+
+If an established socket drops, the exporter detects the loss on a Podman
+request, a cache refresh, or the end of the image event stream. It reconnects
+in the background using the same retry schedule. Other instances continue
+serving metrics. A Podman API error or a container stats deadline alone does
+not trigger a reconnect.
+
 While a socket is unavailable, its `podman_instance_up` and per-collector
 success metrics are 0. Once it connects, the exporter refreshes its enabled
-caches and starts collecting automatically. No restart is needed.
+caches and restarts the image event stream if enabled. No restart is needed.
 An empty instance name or unsupported URI scheme still prevents startup.
 
 On SIGINT or SIGTERM, the exporter allows up to 10 seconds for active HTTP
@@ -137,7 +144,7 @@ to hide the six metrics below along with the Go, process, and HTTP metrics.
 
 | Metric | Type | Meaning |
 | --- | --- | --- |
-| `podman_instance_up` | Gauge | 1 if the last completed Podman request succeeded, 0 if it failed or no request has completed. |
+| `podman_instance_up` | Gauge | 1 if the last Podman request succeeded on the current connection, 0 when disconnected, after a failure, or before the first request. |
 | `podman_cache_last_refresh_timestamp_seconds` | Gauge | Unix timestamp of the last successful refresh per cache, or 0 before the first success. |
 | `podman_cache_refresh_errors_total` | Counter | Failed refreshes per cache. |
 | `podman_cache_entries` | Gauge | Current entries per cache. |

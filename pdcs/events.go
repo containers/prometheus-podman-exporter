@@ -2,6 +2,7 @@ package pdcs
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"sync"
 	"time"
@@ -19,41 +20,47 @@ func StartWorkers(
 
 	for _, instance := range instances {
 		log := logger.With("podman_instance", instance.Name)
-		start := func() {
-			refresh := func() {
-				updateContainerSize(ctx, log, instance)
 
-				if disk && ctx.Err() == nil {
-					updateDiskUsage(ctx, instance)
-				}
-			}
-			refresh()
-			workers.Go(func() { runTicker(ctx, interval, refresh) })
-
-			if images {
-				updateImages(ctx, instance)
-				workers.Go(func() { watchImages(ctx, log, instance) })
-			}
+		start := func(workerCtx context.Context, current PodmanInstance) func() {
+			return startCacheWorkers(workerCtx, log, current, interval, images, disk)
 		}
-
-		pending := instance.pending
-		if pending == nil {
-			start()
+		if instance.socket == nil {
+			wait := start(ctx, instance)
+			workers.Go(wait)
 
 			continue
 		}
 
-		workers.Go(func() {
-			if !awaitSocket(ctx, log, &instance) {
-				return
-			}
+		var wait func()
+		if instance.session != nil {
+			wait = startSession(ctx, instance, start)
+		}
 
-			instance.pending = nil
+		workers.Go(func() { superviseSocket(ctx, log, instance, start, wait) })
+	}
 
-			start()
-			pending.ready.Store(&instance)
-			log.Info("Podman socket connected")
-		})
+	return workers.Wait
+}
+
+func startCacheWorkers(
+	ctx context.Context, logger *slog.Logger, instance PodmanInstance,
+	interval time.Duration, images, disk bool,
+) func() {
+	var workers sync.WaitGroup
+
+	refresh := func() {
+		updateContainerSize(ctx, logger, instance)
+
+		if disk && ctx.Err() == nil {
+			updateDiskUsage(ctx, instance)
+		}
+	}
+	refresh()
+	workers.Go(func() { runTicker(ctx, interval, refresh) })
+
+	if images && ctx.Err() == nil {
+		updateImages(ctx, instance)
+		workers.Go(func() { watchImages(ctx, logger, instance) })
 	}
 
 	return workers.Wait
@@ -79,6 +86,12 @@ func watchImages(ctx context.Context, logger *slog.Logger, instance PodmanInstan
 	for ctx.Err() == nil {
 		err := readEvents(ctx, logger, instance)
 		if ctx.Err() != nil {
+			return
+		}
+
+		if instance.session != nil && (err == nil || transportFailure(err)) {
+			instance.updateConnection(io.EOF)
+
 			return
 		}
 
@@ -115,47 +128,28 @@ func readEvents(ctx context.Context, logger *slog.Logger, instance PodmanInstanc
 				return nil
 			}
 
-			if result.Error != nil {
-				logger.Warn("reading Podman event", "err", result.Error)
-
-				continue
-			}
-
-			if result.Event != nil && result.Event.Type == events.Image {
-				updateImages(ctx, instance)
+			err := handleEvent(ctx, logger, instance, result)
+			if err != nil {
+				return err
 			}
 		}
 	}
 }
 
-func awaitSocket(ctx context.Context, logger *slog.Logger, instance *PodmanInstance) bool {
-	const (
-		maxDelay   = 30 * time.Second
-		multiplier = 2
-	)
-
-	firstErr := instance.pending.initialErr
-	if firstErr == nil {
-		firstErr = instance.connect(ctx)
-		if firstErr == nil {
-			return true
+func handleEvent(ctx context.Context, logger *slog.Logger, instance PodmanInstance, result events.ReadResult) error {
+	if result.Error != nil {
+		if instance.session != nil && transportFailure(result.Error) {
+			return result.Error
 		}
+
+		logger.Warn("reading Podman event", "err", result.Error)
+
+		return nil
 	}
 
-	logger.Warn("Podman socket unavailable at startup, retrying in background", "err", firstErr)
-
-	for delay := time.Second; ; delay = min(multiplier*delay, maxDelay) {
-		select {
-		case <-ctx.Done():
-			return false
-		case <-time.After(delay):
-		}
-
-		err := instance.connect(ctx)
-		if err == nil {
-			return true
-		}
-
-		logger.Warn("Podman socket still unavailable", "err", err)
+	if result.Event != nil && result.Event.Type == events.Image {
+		updateImages(ctx, instance)
 	}
+
+	return nil
 }
