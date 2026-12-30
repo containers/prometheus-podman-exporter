@@ -67,3 +67,36 @@ func TestWorkerIsolationAndShutdown(t *testing.T) {
 		t.Fatal("workers did not stop")
 	}
 }
+
+func TestSocketConfiguration(t *testing.T) {
+	for _, sockets := range []map[string]string{{"": "unix:///run/test.sock"}, {"bad": "unsupported://example"}, {"bad": "tcp://"}, {"bad": "unix://"}} {
+		if _, err := NewRegistry(t.Context(), sockets, time.Second); err == nil {
+			t.Fatalf("accepted invalid configuration %v", sockets)
+		}
+	}
+}
+
+func TestPendingSocketShutdown(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	instances := []PodmanInstance{{Name: "offline", pending: &pendingSocket{uri: "unix:///not-running.sock", initialErr: errSocketUnavailable}}}
+	wait := StartWorkers(ctx, slog.Default(), instances, time.Hour, true, true)
+	cancel()
+	done := make(chan struct{})
+	go func() { wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("pending socket retry did not stop")
+	}
+}
+
+func TestSSHConnectionDeferred(t *testing.T) {
+	instances, err := NewRegistry(t.Context(), map[string]string{"remote": "ssh://example.invalid/run/podman.sock"}, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if instances[0].pending == nil || instances[0].pending.initialErr != nil {
+		t.Fatal("unexpected SSH dial during registry initialization")
+	}
+}

@@ -116,7 +116,15 @@ If a collector fails on one socket during a scrape, it continues collecting from
 the other sockets. Check `podman_scrape_collector_instance_success{collector="container",podman_instance="worker"}`
 for the result on a specific socket (1 for success, 0 for failure).
 The aggregate `podman_scrape_collector_success` is 0 if any instance fails.
-All configured sockets still need to be reachable at startup.
+
+The exporter starts even when some or all configured sockets are unavailable.
+It checks Unix and TCP sockets in parallel and starts SSH connections in the
+background. Failed connections retry after 1, 2, 4, 8, 16, then 30 seconds,
+with subsequent retries every 30 seconds.
+While a socket is unavailable, its `podman_instance_up` and per-collector
+success metrics are 0. Once it connects, the exporter refreshes its enabled
+caches and starts collecting automatically. No restart is needed.
+An empty instance name or unsupported URI scheme still prevents startup.
 
 On SIGINT or SIGTERM, the exporter allows up to 10 seconds for active HTTP
 requests to finish before closing connections and stopping cache workers.
@@ -157,7 +165,7 @@ filtered scrapes. Counters reset when the exporter restarts.
 
 Selected samples from a named socket, with histogram buckets omitted for brevity.
 
-```text
+```shell
 # HELP podman_instance_up Whether the most recent completed Podman API request succeeded.
 # TYPE podman_instance_up gauge
 podman_instance_up{podman_instance="worker"} 1
