@@ -126,7 +126,7 @@ func NewContainerStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInst
 }
 
 // Update reads and exposes container stats.
-func (c *containerCollector) Update(ch chan<- prometheus.Metric) error {
+func (c containerCollector) Update(ch chan<- prometheus.Metric) error {
 	defaultContainersLabel := []string{"id", "pod_id", "pod_name"}
 
 	for _, instance := range c.instances {

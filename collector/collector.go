@@ -49,6 +49,8 @@ type Collector interface {
 	Update(ch chan<- prometheus.Metric) error
 }
 
+// Update uses value receivers so each concurrent scrape can assign descriptors
+// on its own copy of the collector.
 type typedDesc struct {
 	desc      *prometheus.Desc
 	valueType prometheus.ValueType

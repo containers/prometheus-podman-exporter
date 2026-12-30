@@ -46,7 +46,7 @@ func NewPodStatsCollector(logger *slog.Logger, instances []pdcs.PodmanInstance) 
 }
 
 // Update reads and exposes pod stats.
-func (c *podCollector) Update(ch chan<- prometheus.Metric) error {
+func (c podCollector) Update(ch chan<- prometheus.Metric) error {
 	defaultPodLabels := podDefaultLabels
 
 	for _, instance := range c.instances {

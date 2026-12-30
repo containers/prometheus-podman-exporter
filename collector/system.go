@@ -41,7 +41,7 @@ func NewSystemCollector(logger *slog.Logger, instances []pdcs.PodmanInstance) (C
 }
 
 // Update reads and exposes system information.
-func (c *systemCollector) Update(ch chan<- prometheus.Metric) error {
+func (c systemCollector) Update(ch chan<- prometheus.Metric) error {
 	for _, instance := range c.instances {
 		info, err := pdcs.SystemInfo(instance)
 		if err != nil {

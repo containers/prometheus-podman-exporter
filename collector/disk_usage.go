@@ -37,7 +37,7 @@ func NewDiskUsageCollector(logger *slog.Logger, instances []pdcs.PodmanInstance)
 }
 
 // Update reads and exposes podman disk usage information.
-func (c *diskUsageCollector) Update(ch chan<- prometheus.Metric) error {
+func (c diskUsageCollector) Update(ch chan<- prometheus.Metric) error {
 	for _, instance := range c.instances {
 		diskUsage, err := pdcs.DiskUsageSummary(instance)
 		if err != nil {
