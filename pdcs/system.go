@@ -26,7 +26,7 @@ func SystemInfo(instance PodmanInstance) (System, error) {
 
 	start := time.Now()
 	report, err := instance.ContainerEngine.Info(context.Background())
-	instance.health.request("info", start, err)
+	instance.recordRequest("info", start, err)
 
 	if err != nil {
 		return sysinfo, err

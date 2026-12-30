@@ -21,7 +21,7 @@ func Volumes(instance PodmanInstance) ([]Volume, error) {
 
 	start := time.Now()
 	reports, err := instance.ContainerEngine.VolumeList(context.Background(), entities.VolumeListOptions{})
-	instance.health.request("volume_list", start, err)
+	instance.recordRequest("volume_list", start, err)
 
 	if err != nil {
 		return nil, err

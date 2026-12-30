@@ -28,7 +28,7 @@ func Networks(instance PodmanInstance) ([]Network, error) {
 
 	start := time.Now()
 	reports, err := instance.ContainerEngine.NetworkList(context.Background(), entities.NetworkListOptions{})
-	instance.health.request("network_list", start, err)
+	instance.recordRequest("network_list", start, err)
 
 	if err != nil {
 		return networks, err

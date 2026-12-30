@@ -83,7 +83,7 @@ func Containers(instance PodmanInstance) ([]Container, error) {
 		context.Background(),
 		entities.ContainerListOptions{All: true, Pod: true},
 	)
-	instance.health.request("container_list", start, err)
+	instance.recordRequest("container_list", start, err)
 
 	if err != nil {
 		return nil, err
@@ -136,7 +136,7 @@ func Containers(instance PodmanInstance) ([]Container, error) {
 func ContainersStats(instance PodmanInstance) ([]ContainerStat, error) {
 	start := time.Now()
 	statReport, err := readContainerStats(instance)
-	instance.health.request("container_stats", start, err)
+	instance.recordRequest("container_stats", start, err)
 
 	if err != nil {
 		return nil, err
@@ -231,7 +231,7 @@ func updateContainerSize(ctx context.Context, logger *slog.Logger, instance Podm
 		entities.ContainerListOptions{All: true, Pod: false, Size: true},
 	)
 
-	instance.health.request("container_list_size", start, err)
+	instance.recordRequest("container_list_size", start, err)
 	storeContainerSize(logger, instance, reports, err)
 }
 

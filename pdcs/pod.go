@@ -24,7 +24,7 @@ func Pods(instance PodmanInstance) ([]Pod, error) {
 
 	start := time.Now()
 	reports, err := instance.ContainerEngine.PodPs(context.Background(), entities.PodPSOptions{})
-	instance.health.request("pod_ps", start, err)
+	instance.recordRequest("pod_ps", start, err)
 
 	if err != nil {
 		return pods, err

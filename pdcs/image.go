@@ -47,7 +47,7 @@ func updateImages(ctx context.Context, instance PodmanInstance) {
 	images := make([]Image, 0)
 	start := time.Now()
 	reports, err := instance.ImageEngine.List(ctx, entities.ImageListOptions{All: true})
-	instance.health.request("image_list", start, err)
+	instance.recordRequest("image_list", start, err)
 
 	imageRep := &instance.cache.images
 	imageRep.repLock.Lock()

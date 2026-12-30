@@ -44,7 +44,7 @@ func updateDiskUsage(ctx context.Context, instance PodmanInstance) {
 	diskUsageRep := &instance.cache.disk
 	start := time.Now()
 	report, err := instance.ContainerEngine.SystemDf(ctx, entities.SystemDfOptions{})
-	instance.health.request("system_df", start, err)
+	instance.recordRequest("system_df", start, err)
 
 	diskUsageRep.repLock.Lock()
 	defer diskUsageRep.repLock.Unlock()
